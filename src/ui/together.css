@@ -669,7 +669,7 @@
     min-height: 127px;
   }
   .card-words strong {
-    font-size: clamp(15px, 4.3vw, 21px);
+    font: 700 clamp(17px, 4.8vw, 22px)/1.05 var(--label);
     padding: 3px 0 5px;
   }
   .p-card .card-words {
@@ -677,10 +677,10 @@
     padding-top: 8px;
   }
   .p-card .card-words b {
-    margin-top: 1px;
+    margin-top: 0;
   }
   .p-card .card-words > span {
-    min-height: 30px;
+    min-height: 26px;
   }
   .card-words .portrait {
     inline-size: 28px;
@@ -692,17 +692,16 @@
     right: 5px;
     top: 6px;
   }
-  .p-card .card-art {
-    width: 72%;
-    height: 94%;
-    right: 3%;
-    background-size: var(--crop) auto;
-    background-position: center var(--face-y);
+  .p-card .card-art.power-tile {
+    width: 100%;
+    right: 0;
+    height: 100%;
+    mask-image: none;
+    background-size: cover;
+    background-position: center var(--eyes);
   }
   .roster-pick .card-words {
-    background:
-      linear-gradient(90deg, #060c19bf, transparent 52%),
-      linear-gradient(0deg, #060c19 0%, #060c19f0 24%, #060c19ac 48%, transparent 69%);
+    background: linear-gradient(0deg, #030d1c 3%, #050d19f5 30%, #050d1999 52%, transparent 70%);
   }
   .command-top .portrait {
     inline-size: 42px;

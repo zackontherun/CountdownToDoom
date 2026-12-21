@@ -1,4 +1,5 @@
-import Peer, { type DataConnection } from 'peerjs';
+import Peer from 'peerjs';
+import { Relay, type Channel } from './relay';
 import { addPlayer, applyIntent, validTable, replay, type Table, type Intent } from '../core/table';
 
 const storage = 'ctd-phones-1';
@@ -41,7 +42,7 @@ export function restoreTicket(): Ticket | null {
 export function newTicket(name: string, code?: string): Ticket {
   return { code: code || random(6), name: name.trim().slice(0, 16), secret: random(26), hosting: !code };
 }
-function send(c: DataConnection, message: Wire) {
+function send(c: Channel, message: Wire) {
   if (c.open) {
     try {
       c.send(JSON.stringify(message));
@@ -65,15 +66,18 @@ export class Phones {
   status: 'connecting' | 'live' | 'failed' = 'connecting';
   notice = '';
   private keys: string[] = [];
-  private links = new Map<string, DataConnection>();
-  private parent?: DataConnection;
+  private links = new Map<string, Channel>();
+  private parent?: Channel;
   private peer?: Peer;
+  private relay?: Relay;
+  private fallbackTimer?: number;
+  private cycle = 0;
   private timer?: number;
   private pulse?: number;
   private retryTimer?: number;
   private retryCount = 0;
   private sent = false;
-  private last = new Map<DataConnection, number>();
+  private last = new Map<Channel, number>();
   private opened = false;
   get host() {
     return this.ticket.hosting;
@@ -118,9 +122,57 @@ export class Phones {
     this.update();
     // Use a local PeerServer only for explicit loopback tests. Live games use
     // PeerJS Cloud signalling and browser data channels. No account required.
-    const local =
-      ['127.0.0.1', 'localhost'].includes(location.hostname) &&
-      new URLSearchParams(location.search).get('peer') === 'local';
+    const test = ['127.0.0.1', 'localhost'].includes(location.hostname)
+      ? new URLSearchParams(location.search).get('peer')
+      : null;
+    const local = test === 'local' || test === 'relay';
+    const cycle = this.cycle;
+    const fallback = () => {
+      if (cycle !== this.cycle || this.relay || (!this.host && this.status === 'live')) return;
+      const service = new Relay(
+        this.code,
+        this.host,
+        () => {
+          if (this.relay !== service || !this.host || this.status === 'live') return;
+          this.live();
+          this.publish();
+        },
+        (c) => {
+          if (this.relay !== service) return;
+          if (this.host) this.accept(c);
+          else if (this.status !== 'live') {
+            const old = this.parent;
+            this.join(c);
+            old?.close();
+          } else c.close();
+        },
+      );
+      this.relay = service;
+      service.start(local);
+    };
+    this.timer = window.setTimeout(
+      () => this.retry('Couldn’t reach the room. Check the code and try the same Wi-Fi.'),
+      20000,
+    );
+    this.pulse = window.setInterval(() => {
+      const client = this.peer;
+      if (client?.disconnected && !client.destroyed) {
+        try {
+          client.reconnect();
+        } catch {
+          /* Retry on next pulse. */
+        }
+      }
+      for (const [c, time] of this.last) {
+        if (Date.now() - time > 20000) {
+          this.last.delete(c);
+          c.close();
+        } else if (this.host) send(c, { type: 'ping' });
+      }
+    }, 5000);
+    if (this.host || test === 'relay') fallback();
+    else this.fallbackTimer = window.setTimeout(fallback, 3200);
+    if (test === 'relay') return;
     const server = local
       ? {
           host: location.hostname,
@@ -135,21 +187,15 @@ export class Phones {
     try {
       client = new Peer(this.host ? id : prefix + random(20), { ...server, debug: 0 });
     } catch {
-      return this.fail('This browser cannot connect phones. Try Safari or Chrome.');
+      return fallback();
     }
     this.peer = client;
-    this.timer = window.setTimeout(
-      () => this.retry('Couldn’t reach the room. Check the code and try the same Wi-Fi.'),
-      15000,
-    );
     client.on('error', (err) => {
       if (client !== this.peer) return;
       if (this.status === 'live' && this.host && err.type !== 'unavailable-id') return;
       if (this.status === 'live' && this.parent?.open) return;
-      if (err.type === 'peer-unavailable')
-        return this.retry('Room unavailable. Check the code and keep the host’s screen open.');
       if (err.type === 'unavailable-id') return this.retry('Room code in use. Wait a few seconds and retry.');
-      this.retry('Can’t reach the connection service. Check your internet or share one screen.');
+      fallback();
     });
     client.on('disconnected', () => {
       if (this.peer !== client || this.status !== 'live') return;
@@ -169,25 +215,11 @@ export class Phones {
         this.publish();
       } else if (!this.parent) this.join(client.connect(id, { serialization: 'raw', reliable: true }));
     });
-    this.pulse = window.setInterval(() => {
-      if (client.disconnected && !client.destroyed) {
-        try {
-          client.reconnect();
-        } catch {
-          /* try again next pulse */
-        }
-      }
-      for (const [c, time] of this.last) {
-        if (Date.now() - time > 20000) {
-          this.last.delete(c);
-          c.close();
-        } else send(c, { type: 'ping' });
-      }
-    }, 5000);
   }
 
   private live() {
     window.clearTimeout(this.timer);
+    window.clearTimeout(this.fallbackTimer);
     this.status = 'live';
     this.notice = '';
     this.retryCount = 0;
@@ -209,11 +241,11 @@ export class Phones {
     this.notice = reason;
     this.update();
   }
-  private watch(c: DataConnection, receive: (msg: Wire) => void, close: () => void) {
-    const client = this.peer;
+  private watch(c: Channel, receive: (msg: Wire) => void, close: () => void) {
+    const cycle = this.cycle;
     let closed = false;
     const finish = () => {
-      if (closed || this.peer !== client) return;
+      if (closed || this.cycle !== cycle) return;
       closed = true;
       this.last.delete(c);
       close();
@@ -222,7 +254,7 @@ export class Phones {
     c.on('error', finish);
     c.on('close', finish);
     c.on('data', (data) => {
-      if (closed || client !== this.peer) return;
+      if (closed || this.cycle !== cycle) return;
       const m = parse(data);
       if (!m) return;
       this.last.set(c, Date.now());
@@ -230,12 +262,16 @@ export class Phones {
       else if (m.type !== 'pong') receive(m);
     });
   }
-  private join(c: DataConnection) {
+  private join(c: Channel) {
     this.parent = c;
-    c.on('open', () => send(c, { type: 'join', name: this.ticket.name, secret: this.ticket.secret }));
+    c.on('open', () => {
+      if (c !== this.parent) return c.close();
+      send(c, { type: 'join', name: this.ticket.name, secret: this.ticket.secret });
+    });
     this.watch(
       c,
       (m) => {
+        if (this.parent !== c) return;
         if (m.type === 'error')
           return this.fail(typeof m.reason === 'string' ? m.reason.slice(0, 160) : 'Room closed.');
         if (
@@ -256,10 +292,15 @@ export class Phones {
         this.live();
         this.update();
       },
-      () => this.retry('Host disconnected. Ask them to reopen the game in the same tab.'),
+      () => {
+        if (this.parent !== c) return;
+        this.parent = undefined;
+        if (this.status === 'live')
+          this.retry('Host disconnected. Ask them to reopen the game in the same tab.');
+      },
     );
   }
-  private accept(c: DataConnection) {
+  private accept(c: Channel) {
     let secret = '';
     const reject = (reason: string) => {
       send(c, { type: 'error', reason });
@@ -311,7 +352,7 @@ export class Phones {
       },
     );
   }
-  private frame(secret: string, c: DataConnection) {
+  private frame(secret: string, c: Channel) {
     send(c, { type: 'frame', table: this.table, index: this.keys.indexOf(secret) });
   }
   private publish() {
@@ -351,6 +392,10 @@ export class Phones {
     window.setTimeout(() => this.shutdown(), 180);
   }
   private shutdown() {
+    this.cycle++;
+    window.clearTimeout(this.fallbackTimer);
+    this.relay?.close();
+    this.relay = undefined;
     const p = this.peer;
     this.peer = this.parent = undefined;
     window.clearInterval(this.pulse);

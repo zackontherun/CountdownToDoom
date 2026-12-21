@@ -12,7 +12,7 @@
 
 Keep the host’s tab open. Each phone can reload in its original tab to reconnect. The host holds the move history and can take a disconnected player's turns. Closing the room ends the session. If a network blocks connections, try a common Wi-Fi network or use Share one screen.
 
-Live rooms use PeerJS Cloud for signalling and WebRTC data channels with the library's default connection services. Only room members need the link. Use nicknames. The host validates moves and transmits seats, votes and a replayable sequence of actions. Each browser computes the same rolls locally. Reconnection information stays in session storage. Shared-screen games run without a room service.
+Live rooms use PeerJS Cloud for signalling and WebRTC data channels with the library's default connection services. If a direct connection stalls, a guest automatically tries an encrypted WebSocket relay on the shared public shiftr.io broker. Messages use ephemeral TweetNaCl keys with no retained publications. The public services can see connection metadata and may be unavailable. Use nicknames and share room codes only with your group. The host validates moves and transmits seats, votes and a replayable sequence of actions. Each browser computes the same rolls locally. Reconnection information stays in session storage. Shared-screen games run without a room service.
 
 Games save separately in this browser. Music plays through one native audio element across every screen. A packaged track starts on page load when the browser permits it, or on the first tap or key press. The music switch remembers mute separately from sound effects. Under Settings, choose a file to play a local track for this session. It stays on the device.
 
@@ -34,7 +34,7 @@ The development entry is `dev.html`. To include a shared soundtrack, place `them
 
 Browser checks use Python Playwright after a build. Run `python3 scripts/party_check.py` for Party or `python3 scripts/ui_check.py` for Classic. Set `CHROME_PATH` for a custom Chromium executable. The Party check exercises native audio playback, screen transitions, mute and resume.
 
-For a multi-device check, serve `dist/` at `http://127.0.0.1:8282` and run a local PeerServer on port 9000 with path `/`. Loopback-only hosts also need a STUN listener on 127.0.0.1 port 3478. Run `python3 scripts/phones_check.py`. The local connection settings apply only on localhost or 127.0.0.1 with `?peer=local`. The browser check uses isolated mobile contexts with actual WebRTC connections.
+For a multi-device check, serve `dist/` at `http://127.0.0.1:8282` and run a local PeerServer on port 9000 with path `/`. Loopback-only hosts also need a STUN listener on 127.0.0.1 port 3478. Run `python3 scripts/phones_check.py`. The local connection settings apply only on localhost or 127.0.0.1 with `?peer=local`. The browser check uses isolated mobile contexts with actual WebRTC connections. To test the backup path, run an MQTT broker with WebSocket support at `ws://127.0.0.1:9300` and set `ROOM_URL=http://127.0.0.1:8282/?peer=relay` when running the same check.
 
 ## Code
 
@@ -43,6 +43,7 @@ For a multi-device check, serve `dist/` at `http://127.0.0.1:8282` and run a loc
 | `src/core/party.ts` | Party actions, powers, clock, rewards, vote and outcome |
 | `src/core/table.ts` | Room seats, voting, move validation and replay |
 | `src/ui/phones.ts` | Phone connections and recovery |
+| `src/ui/relay.ts` | Encrypted fallback for phone connections |
 | `src/core/data.ts` | Shared locations, roster and Classic card text |
 | `src/core/types.ts`, `src/core/config.ts` | Classic game state and tuning |
 | `src/core/engine.ts`, `src/core/ai.ts` | Classic actions, validation and computer seats |

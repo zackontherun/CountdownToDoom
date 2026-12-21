@@ -25,7 +25,7 @@ export function connectView(code = '', nickname = '') {
       </div>
       <div role="alert" class="entry-error"></div>
     </div>
-    <p class="muted">Use the same Wi-Fi for the best connection. Keep the host’s screen open.</p></main>`;
+    <p class="muted">Use nicknames and keep the host’s screen open. The same Wi-Fi works best.</p></main>`;
 }
 
 function qrCode(code: string) {

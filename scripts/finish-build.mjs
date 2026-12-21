@@ -10,7 +10,14 @@ const dependencies = [
   'sdp',
   '@msgpack/msgpack',
   'webrtc-adapter',
-].map((dep) => readFileSync(`node_modules/${dep}/LICENSE${dep === 'webrtc-adapter' ? '.md' : ''}`, 'utf8'));
+  'mqtt',
+  'tweetnacl',
+].map((dep) =>
+  readFileSync(
+    `node_modules/${dep}/LICENSE${dep === 'webrtc-adapter' || dep === 'mqtt' ? '.md' : ''}`,
+    'utf8',
+  ),
+);
 dependencies.push(
   'QR Code Generator for JavaScript, Copyright (c) 2009 Kazuhiko Arase\n' +
     dependencies[0].slice(dependencies[0].indexOf('(The MIT License)')),

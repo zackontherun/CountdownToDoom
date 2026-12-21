@@ -44,14 +44,16 @@ export const art = (id: HeroId) => {
   }[id];
   const badge = `--sheet:${248100 / size}% auto;--badge:${((x - size / 2) * 100) / (2481 - size)}% ${((y - size / 2) * 100) / (1754 - size)}%`;
   const [crop, portrait, focal] = {
-    cap: [100, 0, 9],
-    iron: [100, 2, 12],
-    thor: [177, 19, 22],
-    hulk: [100, 32, 33],
-    widow: [128, 13, 18],
-    witch: [100, 10, 20],
+    cap: [110, 0, 2],
+    iron: [100, 2, 9],
+    thor: [191, 19, 21],
+    hulk: [100, 40, 34],
+    widow: [142, 13, 17],
+    witch: [100, 12, 22],
   }[id];
-  const photo = `--photo:url('./portraits/${id}.${id === 'iron' ? 'webp' : 'jpeg'}');--crop:${crop}%;--face-y:${portrait}%;--focal:${focal}%`;
+  // Align the eyes at 34px on a 127px-high mobile card, regardless of its width.
+  const eyes = { cap: 16.3, iron: 26, hulk: 38.1, witch: 31.7, widow: 22.9, thor: 26.1 }[id];
+  const photo = `--eyes:calc(${eyes}% + ${(34 - 1.27 * eyes).toFixed(1)}px);--photo:url('./portraits/${id}.webp?v=2');--crop:${crop}%;--face-y:${portrait}%;--focal:${focal}%`;
   return `${badge};${photo};--hc:${HEROES[id].color};--px:${(index % 3) * 50}%;--py:${index > 2 ? 100 : 0}%`;
 };
 export const sparks = () =>
