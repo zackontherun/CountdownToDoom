@@ -3,6 +3,7 @@
 python3 scripts/ui_check.py  -> writes report/ui-report.json and screenshots to report/img/
 """
 import json
+import os
 import random
 import sys
 import time
@@ -166,7 +167,7 @@ def drive(page, rng, max_steps=2500, label='', shots=None):
 def main():
     rng = random.Random(42)
     with sync_playwright() as p:
-        browser = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--disable-gpu'])
+        browser = p.chromium.launch(executable_path=os.getenv('CHROME_PATH') or ('/usr/bin/google-chrome' if Path('/usr/bin/google-chrome').exists() else None), args=['--no-sandbox', '--disable-gpu'])
 
         # 1. Title screen at three sizes
         for (w, h, mob, nm) in [(1366, 820, False, 'desktop'), (1180, 820, False, 'ipad'), (390, 844, True, 'iphone')]:

@@ -1,34 +1,41 @@
 # Countdown to Doom
 
-**Play:** https://zackontherun.github.io/CountdownToDoom/
+[Play on one shared screen](https://zackontherun.github.io/CountdownToDoom/)
 
-A 5-vs-1 board game for one shared screen: 4–5 Avengers race the Doom Clock across Manhattan while one player (or the AI) is Doctor Doom.
+**Party Mode** is a cooperative game for 2–6 people. Pick one card each and enter names if you like. Take two actions, then pass the screen. Destroy any two engines, vote on a team attack or a clock rewind, and beat Doom before midnight. A signature attack and Team Up are available to each player once per phase. Both recharge at the shield break.
 
-Unofficial fan-made game for private play. Not affiliated with or endorsed by Marvel. Every name and line of game text lives in `src/core/data.ts`, so a reskin to original characters only touches that file.
+**Classic** keeps the full Manhattan map, four or five heroes, secret Gambits and a human or computer opponent. Any seat can be automated. The Classic demo leaves your game intact.
 
-## Run it
+Games save separately in this browser. Opening the optional Avengers theme loads a YouTube player for Marvel Music’s recording. Press play if your browser requires a tap. The soundtrack needs internet access. The offline game includes its artwork, fonts and sound effects. You can also select a local audio file, which stays on the device.
 
-```bash
-npm install
-npm run dev        # play locally with hot reload (opens /dev.html)
-npm run build      # dist/index.html + ./index.html: one self-contained file, works offline (commit ./index.html)
-npm test           # 23 rules tests, including 300 full bot games
-npm run sim        # balance report: 600 bot games each for 4 and 5 heroes (add games=1000)
-python3 scripts/ui_check.py   # browser checks on dist/index.html (needs Playwright + Chrome)
+Unofficial fan-made game for private play. Not affiliated with or endorsed by Marvel.
+
+## Development
+
+```sh
+npm ci
+npm run dev
+npm run typecheck
+npm test
+npm run build
+npm run sim                 # Classic balance
+npm run sim:party -- 1000   # Party balance by group size and strategy
 ```
 
-## Layout
+The development entry is `dev.html`. The build creates a self-contained game at `dist/index.html` and copies it to `index.html`. Publish tested changes and the matching root HTML to `main`. GitHub Actions checks the build and deploys it to the existing Pages site.
 
-| Path | What it is |
+Browser checks use Python Playwright after a build. Run `python3 scripts/party_check.py` for Party or `python3 scripts/ui_check.py` for Classic. Set `CHROME_PATH` for a custom Chromium executable. The Party check substitutes a local page for the YouTube frame. It checks the selected track, controls and local playback. Availability of the actual recording depends on YouTube and the device.
+
+## Code
+
+| Path | Contents |
 |---|---|
-| `src/core/types.ts` | State, actions and events (plain JSON) |
-| `src/core/config.ts` | Every tunable number |
-| `src/core/data.ts` | Board, heroes, Doom's orders, Gambits, all names |
-| `src/core/engine.ts` | The rules: `checkAction`, `applyAction`, invariants, state hash |
-| `src/core/ai.ts` | Bots for every seat (heroes and Doom) |
-| `src/core/simulate.ts` | Bot-vs-bot games for tests and the sim |
-| `src/ui/` | Board (SVG), panels, dice tray, banners, sound, save/resume |
-| `tests/engine.test.ts` | Rules tests |
-| `scripts/sim.ts`, `scripts/ui_check.py` | Balance report and browser checks |
+| `src/core/party.ts` | Party actions, powers, clock, rewards, vote and outcome |
+| `src/core/data.ts` | Shared locations, roster and Classic card text |
+| `src/core/types.ts`, `src/core/config.ts` | Classic game state and tuning |
+| `src/core/engine.ts`, `src/core/ai.ts` | Classic actions, validation and computer seats |
+| `src/core/rng.ts` | Seeded dice and shuffling for both modes |
+| `src/ui/` | Screens, board, art, sound, player and saves |
+| `tests/` | Rules, saved game and simulation tests |
 
-The core is pure and deterministic: the seeded RNG state lives in the game state, so a saved game resumes with the same future dice, and the same seed plus the same actions always gives the same state hash.
+The random generator state is part of each save. Repeating the same actions from the same save produces the same dice.

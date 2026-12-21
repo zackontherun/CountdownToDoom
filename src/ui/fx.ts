@@ -19,7 +19,16 @@ function wait(ms: number): Promise<void> {
   });
 }
 
-const FACE_HTML = ['<span class="pip blank"></span>', '<span class="pip hit">✸</span>', '<span class="pip pow">✸✸</span>'];
+export async function timedOverlay(host:HTMLElement, html:string, time:number) {
+  skipFlag=false;
+  host.innerHTML=html;
+  host.classList.add('show');
+  await wait(time);
+  host.classList.remove('show');
+  await wait(90);
+}
+
+const FACE_HTML = ['<span class="pip blank"></span>', '<span class="pip hit">✸</span>', '<span class="pip pow">✸✸</span>','<span class="pip hit">3</span>'];
 
 export async function showRoll(
   host: HTMLElement,

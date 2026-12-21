@@ -1,11 +1,14 @@
 import './styles.css';
+import './cinema.css';
+import { art, cinematic, icon, installMusic, musicButton, sparks } from './presentation';
+import { savedParty, partyUI, guide } from './party';
 import { aiChooseAction } from '../core/ai';
 import { DEFAULT_CONFIG } from '../core/config';
 import { ENGINE_SITES, GAMBITS, HEROES, HERO_IDS, LOCATIONS, LOC_IDS, NAMES, ORDERS } from '../core/data';
 import {
   adjacent, applyAction, botSupplyLeft, cfg, checkAction, checkInvariants, clockTickAmount, heroStat, levelTitle, xpToNext, cloneState, createGame, doomAttackDice,
   doomBoltDice, doomIncome, engineAt, heroById, heroFightDice, heroPowerDice, heroThwartDice, heroesAt, moveCost,
-  moveTargets, onlineEngines, orderCost,
+  moveTargets, onlineEngines, orderCost, moveRange,
 } from '../core/engine';
 import type {
   Action, FightTarget, GambitId, GameEvent, GameState, HeroId, HeroState, LocId, OrderAction, OrderId, Seat,
@@ -72,7 +75,7 @@ type Pending =
   | { kind: 'order'; order: OrderId; step: string; data: Record<string, unknown> };
 
 const app = {
-  screen: 'title' as 'title' | 'setup' | 'game',
+  screen: 'title' as 'title' | 'setup' | 'game' | 'party',
   s: null as GameState | null,
   view: null as GameState | null,
   pending: { kind: 'none' } as Pending,
@@ -93,6 +96,7 @@ const root = document.getElementById('app')!;
 root.innerHTML = `
   <section id="screen-title" class="screen"></section>
   <section id="screen-setup" class="screen"></section>
+  <section id="screen-party" class="screen" hidden></section>
   <section id="screen-game" class="screen">
     <header id="hud"></header>
     <main id="table">
@@ -108,6 +112,7 @@ root.innerHTML = `
 const $ = (id: string) => document.getElementById(id)!;
 const elTitle = $('screen-title');
 const elSetup = $('screen-setup');
+const elParty = $('screen-party');
 const elGame = $('screen-game');
 const elHud = $('hud');
 const elPanel = $('panel');
@@ -118,6 +123,12 @@ const elModal = $('modal');
 const elCover = $('cover');
 const board: BoardView = createBoard($('board-host'), onBoardTap);
 
+installMusic();
+const party = partyUI(elParty,{
+  title:()=>show('title'), dialog:openModal, close:closeModal, speed:()=>app.settings.speed,
+  reduce:()=>app.settings.reduceMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  banner:elBanner, dice:elDice,
+});
 function say(msg: string) {
   toast(elToast, msg);
 }
@@ -154,11 +165,13 @@ document.addEventListener('pointerdown', () => unlockAudio(), { capture: true })
 for (const ov of [elDice, elBanner]) ov.addEventListener('click', () => skipAnimations());
 
 // ---------------------------------------------------------------- screens
-function show(screen: 'title' | 'setup' | 'game') {
+function show(screen: 'title' | 'setup' | 'game' | 'party') {
   app.screen = screen;
   elTitle.hidden = screen !== 'title';
   elSetup.hidden = screen !== 'setup';
   elGame.hidden = screen !== 'game';
+  elParty.hidden = screen !== 'party';
+  window.scrollTo(0,0);
   document.body.dataset.screen = screen;
   if (screen === 'title') renderTitle();
   if (screen === 'setup') renderSetup();
@@ -168,21 +181,24 @@ function show(screen: 'title' | 'setup' | 'game') {
 function renderTitle() {
   const saved = load<GameState>(SAVE_KEY);
   const canContinue = !!saved && saved.version === 1 && saved.phase !== 'gameOver';
+  const quick = savedParty();
   elTitle.innerHTML = `
+    ${sparks()}
+    <div class="title-tools">${musicButton()}<button class="p-plain" data-t="settings" aria-label="Settings">${icon('settings')}</button></div>
     <div class="title-card">
-      <div class="title-kicker">A 5-vs-1 board game for one shared screen</div>
-      <h1 class="title-logo"><span>COUNTDOWN</span><span class="to">to</span><span class="doom">DOOM</span></h1>
-      <p class="title-sub">4–5 Avengers race the Doom Clock across Manhattan.<br>One player is Doctor Doom.</p>
-      <div class="title-buttons">
-        ${canContinue ? `<button class="btn primary big" data-t="continue">Continue game <small>Round ${saved!.round}</small></button>` : ''}
-        <button class="btn ${canContinue ? '' : 'primary'} big" data-t="new">New game</button>
-        <button class="btn" data-t="rules">How to play</button>
-        <button class="btn" data-t="demo">Watch the AI play</button>
-        <button class="btn ghost" data-t="settings">Settings</button>
-        <claude-share class="share"></claude-share>
+      <h1 class="movie-title" aria-label="Countdown to Doom">
+        <span>COUNTDOWN</span><em>TO</em><strong>DOOM</strong>
+      </h1>
+      <p class="motto">Break the shield. Beat the clock.</p>
+      <div class="mode-list">
+        ${quick?`<button class="resume" data-t="party-continue">${icon('play')} Resume Party · Round ${Math.floor(quick.turn/quick.players.length)+1}</button>`:''}
+        ${canContinue ? `<button class="resume" data-t="continue">${icon('play')} Resume Classic · Round ${saved!.round}</button>` : ''}
+        <button data-t="party" class="mode primary">${icon('crew')}<span><strong>Party Mode</strong><small>2–6 players &nbsp;·&nbsp; Quick co-op</small></span>${icon('right')}</button>
+        <button data-t="new" class="mode">${icon('classic')}<span><strong>Classic</strong><small>4–5 heroes &nbsp;·&nbsp; Human or AI Doom</small></span>${icon('right')}</button>
       </div>
-      <p class="fan-note">${esc(NAMES.fanNote)}</p>
-    </div>`;
+      <div class="title-links"><button data-t="rules">${icon('help')} How to play</button><button data-t="demo">${icon('play')} Classic demo</button></div>
+    </div>
+    <p class="fan-note">${esc(NAMES.fanNote)}</p>`;
 }
 
 elTitle.addEventListener('click', (e) => {
@@ -190,11 +206,15 @@ elTitle.addEventListener('click', (e) => {
   if (!b) return;
   sfx('click');
   const t = b.getAttribute('data-t');
+  if (t === 'party'||t === 'party-continue'){
+    show('party');
+    return party.open(t==='party-continue');
+  }
   if (t === 'continue') {
     const saved = load<GameState>(SAVE_KEY);
     if (saved) startFromState(saved);
   } else if (t === 'new') show('setup');
-  else if (t === 'rules') openRules();
+  else if (t === 'rules') openModal(guide+'<button class="btn" data-m="rules">Classic rules →</button>');
   else if (t === 'settings') openSettings();
   else if (t === 'demo') {
     const seats = {} as Record<HeroId, Seat>;
@@ -211,15 +231,15 @@ function renderSetup() {
     <div class="setup">
       <div class="setup-head">
         <button class="btn ghost small" data-s="back">← Back</button>
-        <h2>New game</h2>
+        <h2>Classic</h2>
       </div>
       <h3>1 · Pick 4 or 5 heroes <span class="count ${ok ? 'ok' : ''}">${n} picked</span></h3>
       <div class="hero-pick">
         ${HERO_IDS.map((id) => {
           const d = HEROES[id];
           const on = st.heroes.includes(id);
-          return `<div class="pick-card ${on ? 'on' : ''}" style="--hc:${d.color}" data-s="toggle" data-hero="${id}" role="button" tabindex="0" aria-pressed="${on}">
-            <div class="pick-top"><span class="token" style="background:${d.color}">${d.initials}</span>
+          return `<div class="pick-card ${on ? 'on' : ''}" style="${art(id)}" data-s="toggle" data-hero="${id}" role="button" tabindex="0" aria-pressed="${on}">
+            <div class="pick-top"><span class="portrait power-tile"></span>
               <div><div class="pick-name">${d.name}</div><div class="pick-role">${d.role}</div></div>
               <span class="pick-check">${on ? '✓' : ''}</span></div>
             <div class="pick-stats"><span>Health ${d.hp}</span><span>Fight ${d.fight}</span><span>Thwart ${d.thwart}</span></div>
@@ -245,6 +265,10 @@ function renderSetup() {
     </div>`;
 }
 
+elSetup.addEventListener('keydown',e=>{
+  const t=e.target as HTMLElement;
+  if((e.key==='Enter'||e.key===' ')&&t.matches('[role="button"]')) {e.preventDefault();t.click();}
+});
 elSetup.addEventListener('click', (e) => {
   const b = (e.target as Element).closest('[data-s]');
   if (!b) return;
@@ -274,7 +298,6 @@ elSetup.addEventListener('click', (e) => {
 });
 
 function startNewGame(st: SetupChoice) {
-  app.lastSetup = JSON.parse(JSON.stringify(st)) as SetupChoice;
   const seed = (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0;
   const s = createGame({
     seed,
@@ -286,6 +309,14 @@ function startNewGame(st: SetupChoice) {
 }
 
 function startFromState(s: GameState) {
+  // Resume and rematch must keep this table's seats, even after watching a demo.
+  const difficulty = (Object.keys(CLOCK_FOR) as Difficulty[]).find(k => CLOCK_FOR[k] === s.clockMax);
+  app.lastSetup = {
+    heroes: s.heroes.map(h => h.id),
+    seats: { ...defaultSetup().seats, ...s.seats.heroes },
+    doom: s.seats.doom,
+    difficulty: difficulty ?? 'normal',
+  };
   app.gen++;
   app.s = s;
   app.view = null;
@@ -347,6 +378,7 @@ async function act(a: Action) {
     return;
   }
   sfx('click');
+  const gen = app.gen;
   const prev = cloneState(s);
   const ev = applyAction(s, a);
   // a plain move (no Gambit sprung, no dice) can be taken back
@@ -355,6 +387,7 @@ async function act(a: Action) {
   app.pending = { kind: 'none' };
   save();
   await playEvents(prev, ev);
+  if (gen !== app.gen) return;
   afterStateChange();
   if (wasBoardPick) focusPanel();
 }
@@ -377,7 +410,7 @@ async function runAI() {
       await playEvents(prev, ev);
     }
   } finally {
-    app.aiRunning = false;
+    if (app.gen === gen) app.aiRunning = false;
   }
   if (app.gen === gen) afterStateChange(true);
 }
@@ -527,7 +560,7 @@ async function playEvents(prev: GameState, events: GameEvent[]) {
       case 'roll': {
         renderView();
         const color = e.side === 'hero' ? Object.values(HEROES).find((h) => h.name === e.who)?.color : undefined;
-        await showRoll(elDice, { ...e, color }, sp, app.settings.reduceMotion);
+        await showRoll(elDice, { ...e, color }, sp, app.settings.reduceMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches);
         break;
       }
       case 'move':
@@ -582,8 +615,7 @@ async function playEvents(prev: GameState, events: GameEvent[]) {
         break;
       case 'unbound':
         renderView();
-        sfx('unbound');
-        await banner(elBanner, 'DOOM UNBOUND!', 'The Force Field is down. Doom can be hurt now, but he hits harder and gains more energy.', 'doom', sp, 2000);
+        await cinematic(elBanner, 'break', 'Shield shattered', 'Doom is vulnerable. He hits harder and gains more energy.', sp);
         break;
       case 'ko':
         renderView();
@@ -624,9 +656,12 @@ async function playEvents(prev: GameState, events: GameEvent[]) {
       case 'levelUp': {
         renderView();
         board.pulse(heroLocIn(d, e.hero), 'hero');
-        sfx('win');
         const L = HEROES[e.hero].levels[e.level - 2];
-        await banner(elBanner, e.level === 3 ? `${e.title.toUpperCase()}!` : `LEVEL UP: ${e.title.toUpperCase()}`, `${HEROES[e.hero].name} reaches Level ${e.level}. ${L.text}`, e.level === 3 ? 'ultimate' : 'hero', sp, e.level === 3 ? 2200 : 1500);
+        if (e.level === 3) await cinematic(elBanner,'ultimate',e.title,L.text,sp,e.hero);
+        else {
+          sfx('win');
+          await banner(elBanner, `LEVEL UP: ${e.title.toUpperCase()}`, L.text, 'hero', sp, 1500);
+        }
         break;
       }
       case 'doomRise':
@@ -636,7 +671,7 @@ async function playEvents(prev: GameState, events: GameEvent[]) {
         break;
       case 'power':
         renderView();
-        await banner(elBanner, HEROES[e.hero].power.name.toUpperCase() + '!', HEROES[e.hero].name, 'hero', sp, 750);
+        await cinematic(elBanner,'power',HEROES[e.hero].power.name,HEROES[e.hero].name,sp,e.hero);
         break;
       case 'rescue':
         renderView();
@@ -651,8 +686,8 @@ async function playEvents(prev: GameState, events: GameEvent[]) {
       case 'gameOver':
         renderView();
         elToast.classList.remove('show');
-        sfx(e.winner === 'heroes' ? 'win' : 'lose');
-        await banner(elBanner, e.winner === 'heroes' ? 'DOOM FALLS!' : 'DOOMSDAY', e.winner === 'heroes' ? 'The heroes save the city.' : 'The Doom Clock strikes. Doom rules the city.', e.winner === 'heroes' ? 'hero' : 'doom', sp === 'instant' ? 'fast' : sp, 2200);
+        await cinematic(elBanner, e.winner==='heroes'?'win':'loss',e.winner==='heroes'?'Doom falls':'Doomsday',
+          e.winner==='heroes'?`Manhattan survives with ${d.clockMax-d.clock} ticks to spare.`:`Midnight. Doom still had ${d.doom.hp} HP.`,sp);
         break;
       default:
         break;
@@ -677,6 +712,7 @@ function renderGame() {
 
 function renderView() {
   const d = current();
+  elGame.classList.toggle('rift',d.doom.unbound);
   renderHud(d);
   board.update(d, highlight());
 }
@@ -729,7 +765,7 @@ function renderHud(d: GameState) {
     </div>
     <div class="hud-block doom">
       <div class="doom-line"><span class="doom-name">Doctor Doom</span>
-        <span class="chip ${d.doom.unbound ? 'unbound' : 'field'}">${d.doom.unbound ? 'Unbound: can be hurt' : d.engines.length ? `Force Field · ${online} Engines` : 'Placing Engines…'}</span></div>
+        <span class="chip ${d.doom.unbound ? 'unbound' : 'field'}">${d.doom.unbound ? 'Unbound: can be hurt' : d.engines.length ? `Shield · ${online-1} more engine${online===2?'':'s'}` : 'Placing Engines…'}</span></div>
       <div class="bar doom-bar"><div style="width:${doomPct}%"></div><span>${d.doom.hp}/${d.doom.maxHp}</span></div>
       <div class="doom-energy"><b>${d.doom.energy}</b> energy · ${d.doom.rise ? `<b class="risen">Risen ${d.doom.rise}/${cfg().doomRiseAt.length}</b>` : `Rises at Clock ${cfg().doomRiseAt.join(' & ')}`}</div>
     </div>
@@ -784,7 +820,7 @@ function logBlock(s: GameState): string {
 }
 
 function renderPanel() {
-  const s = app.s!;
+  const s = current(); // Do not leak a roll, level-up or winner before playback.
   let main = '';
   if (s.phase === 'gameOver') main = resultsPanel(s);
   else if (app.busy || app.aiRunning) main = watchingPanel(s);
@@ -855,7 +891,7 @@ function plotPanel(s: GameState): string {
 function choosePanel(s: GameState): string {
   const left = s.heroes.filter((h) => !h.acted);
   return `<div class="turn-banner hero">HEROES: WHO GOES NEXT?</div>
-    <p class="muted">Pick any hero who hasn't acted this round. After each hero's turn, Doom answers with one order.</p>
+    <p class="muted">${s.round===1?'Fly to an engine, clear its guards, then sabotage it. Break two engines to expose Doom.':s.doom.unbound?'Doom is vulnerable. Rally together and strike before midnight.':'Choose a fresh hero to take two actions. Doom responds after each turn.'}</p>
     <div class="choose">${left
       .map((h) => {
         const d = HEROES[h.id];
@@ -898,9 +934,9 @@ function powerOptions(s: GameState, h: HeroState): Opt[] {
       for (const t of ['bots', 'engine', 'doom'] as FightTarget[]) tryAdd(tl(t, h.loc), { type: 'power', loc: h.loc, target: t }, h.loc);
       break;
     case 'thor':
-      tryAdd(`Blast the Doombots, then 2 damage to the Engine here`, { type: 'power', target: 'engine' }, h.loc);
-      tryAdd(`Blast the Doombots, then 2 damage to DOOM`, { type: 'power', target: 'doom' }, h.loc);
-      tryAdd(`Just blast the ${s.bots[h.loc]} Doombots here`, { type: 'power' }, h.loc);
+      tryAdd(`Blast the Doombots, then ${h.level===3?3:2} damage to the Engine here`, { type: 'power', target: 'engine' }, h.loc);
+      tryAdd(`Blast the Doombots, then ${h.level===3?3:2} damage to DOOM`, { type: 'power', target: 'doom' }, h.loc);
+      tryAdd('Just blast the Doombots', { type: 'power' }, h.loc);
       break;
     case 'witch':
       s.doom.track.forEach((o, i) => tryAdd(`${ORDERS[o].name} (slot ${i + 1})`, { type: 'power', slot: i }));
@@ -931,7 +967,7 @@ function heroPanel(s: GameState): string {
 
   if (p.kind === 'move') {
     const targets = moveTargets(s, h).filter((l) => !checkAction(s, { type: 'move', to: l }));
-    return `${header}<div class="pick-h">Move where? <small>${h.loc === 'AT' ? 'Quinjet: anywhere' : 'up to 2 spaces'} · tap the map</small></div>
+    return `${header}<div class="pick-h">Move where? <small>${h.loc === 'AT' ? 'Quinjet: anywhere' : `up to ${moveRange(h)} spaces`} · tap the map</small></div>
       <div class="opts">${targets.map((l) => `<button class="opt" data-a="do" data-act="${attr({ type: 'move', to: l })}">${LN(l)}${s.gambits.some((g) => g.loc === l) ? ' <span class="warn">? Gambit</span>' : ''}</button>`).join('')}</div>
       <button class="btn ghost" data-a="cancel">Cancel</button>`;
   }
@@ -965,7 +1001,7 @@ function heroPanel(s: GameState): string {
   const mc = moveCost(s, h);
   return `${header}
     <div class="acts">
-      ${btn('Move', h.loc === 'AT' ? 'Quinjet anywhere' : `up to 2 spaces${mc === 0 ? ' · free' : ''}`, 'data-a="mode" data-mode="move"', moveOk ? null : t.ap < 1 ? 'No actions left.' : 'Nowhere to go.')}
+      ${btn('Move', h.loc === 'AT' ? 'Quinjet anywhere' : `up to ${moveRange(h)} spaces${mc === 0 ? ' · free' : ''}`, 'data-a="mode" data-mode="move"', moveOk ? null : t.ap < 1 ? 'No actions left.' : 'Nowhere to go.')}
       ${btn('Fight', `${heroFightDice(s, h)} dice${h.id === 'iron' ? ' · reach 1' : ''}`, 'data-a="mode" data-mode="fight"', fightWhy)}
       ${btn('Sabotage', eng ? `${heroThwartDice(s, h)} dice · Engine ${eng.hp}/${eng.maxHp}` : 'needs an Engine', `data-a="do" data-act="${attr({ type: 'sabotage' })}"`, sab)}
       ${btn('Rescue', s.civilians[h.loc] ? `save ${Math.min(c.rescuePerAction, s.civilians[h.loc])} · +Resolve` : 'no civilians here', `data-a="do" data-act="${attr({ type: 'rescue' })}"`, res)}
@@ -1367,6 +1403,7 @@ elHud.addEventListener('click', (e) => {
 function openModal(html: string) {
   elModal.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true"><button class="modal-x" data-m="close" aria-label="Close">✕</button>${html}</div>`;
   elModal.hidden = false;
+  elModal.querySelector<HTMLElement>('.modal-x')?.focus({preventScroll:true});
 }
 function closeModal() {
   elModal.hidden = true;
@@ -1375,6 +1412,7 @@ function closeModal() {
 elModal.addEventListener('click', (e) => {
   const t = e.target as Element;
   if (t === elModal) return closeModal();
+  if(t.closest('[data-music]')) return closeModal();
   const b = t.closest('[data-m]');
   if (!b) return;
   const m = b.getAttribute('data-m');
@@ -1385,6 +1423,9 @@ elModal.addEventListener('click', (e) => {
   else if (m === 'quit') {
     closeModal();
     app.gen++;
+    app.aiRunning = app.busy = false;
+    app.view = null;
+    skipAnimations();
     show('title');
   } else if (m === 'restart') {
     closeModal();
@@ -1413,6 +1454,7 @@ function openMenu() {
   openModal(`<h2>Menu</h2><div class="menu-list">
     <button class="btn" data-m="rules">How to play</button>
     <button class="btn" data-m="settings">Settings</button>
+    ${musicButton()}
     <button class="btn" data-m="restart">Restart with the same setup</button>
     <button class="btn ghost" data-m="quit">Save and quit to title</button></div>`);
 }
@@ -1420,15 +1462,16 @@ function openMenu() {
 function openSettings() {
   const st = app.settings;
   openModal(`<h2>Settings</h2>
-    <div class="set-row"><span>Sound</span><button class="btn small" data-m="sound">${st.sound ? 'On' : 'Off'}</button></div>
+    <div class="set-row"><span>Sound effects</span><button class="btn small" data-m="sound">${st.sound ? 'On' : 'Off'}</button></div>
     <div class="set-row"><span>Animation speed</span><span class="seg">${(['normal', 'fast', 'instant'] as Speed[]).map((v) => `<button class="seg-b ${st.speed === v ? 'on' : ''}" data-m="speed" data-v="${v}">${v[0].toUpperCase() + v.slice(1)}</button>`).join('')}</span></div>
     <div class="set-row"><span>Reduce motion</span><button class="btn small" data-m="motion">${st.reduceMotion ? 'On' : 'Off'}</button></div>
-    <p class="hint">The game saves after every action on this device.</p>`);
+    <div class="set-row"><span>Music</span>${musicButton()}</div>
+    <p class="hint">Saves stay on this device. The optional theme streams from YouTube. Local audio stays on this device.</p>`);
 }
 
 function openHeroCard(id: HeroId) {
   const d = HEROES[id];
-  const s = app.s;
+  const s = current();
   const h = s?.heroes.find((x) => x.id === id);
   openModal(`<div class="hero-card" style="--hc:${d.color}">
     <div class="hc-top"><span class="token big" style="background:${d.color}">${d.initials}</span><div><h2>${d.name}</h2><div class="pick-role">${d.role}</div></div></div>
