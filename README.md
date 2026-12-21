@@ -1,10 +1,18 @@
 # Countdown to Doom
 
-[Play on one shared screen](https://zackontherun.github.io/CountdownToDoom/)
+[Play Countdown to Doom](https://zackontherun.github.io/CountdownToDoom/)
 
-**Party Mode** is a cooperative game for 2–6 people. Pick one card each and enter names if you like. Take two actions, then pass the screen. Destroy any two engines, vote on a team attack or a clock rewind, and beat Doom before midnight. A signature attack and Team Up are available to each player once per phase. Both recharge at the shield break.
+**Party Mode** is for 2–6 friends on one team. Start with **Try a turn**. Destroy any two engines to bring down Doom’s shield, then reduce his health to zero before midnight. The clock advances after each turn, so you have time to talk. Everyone gets two moves per turn. Power hit and Team up each recharge when the shield breaks.
 
-**Classic** keeps the full Manhattan map, four or five heroes, secret Gambits and a human or computer opponent. Any seat can be automated. The Classic demo leaves your game intact.
+- **Play on your phones** lets one player create a room. Friends scan the QR code or enter the six-character code, then tap Join room. The host starts once everyone has joined. Only the active player controls the attack. Everyone else can suggest a move. After the shield breaks each phone votes once, with the active player breaking ties.
+- **Share one screen** uses the same rules. Pick one hero per person, pass the device after two moves, and vote by a show of hands.
+- **Classic** keeps the full Manhattan map, four or five heroes, secret Gambits and a human or computer opponent on one screen. The AI demo is in the Classic setup screen.
+
+## Phone connections
+
+Keep the host’s tab open. Each phone can reload in its original tab to reconnect. The host holds the move history and can take a disconnected player's turns. Closing the room ends the session. If a network blocks connections, try a common Wi-Fi network or use Share one screen.
+
+Live rooms use PeerJS Cloud for signalling and WebRTC data channels with the library's default connection services. Only room members need the link. Use nicknames. The host validates moves and transmits seats, votes and a replayable sequence of actions. Each browser computes the same rolls locally. Reconnection information stays in session storage. Shared-screen games run without a room service.
 
 Games save separately in this browser. Music plays through one native audio element across every screen. A packaged track starts on page load when the browser permits it, or on the first tap or key press. The music switch remembers mute separately from sound effects. Under Settings, choose a file to play a local track for this session. It stays on the device.
 
@@ -22,15 +30,19 @@ npm run sim                 # Classic balance
 npm run sim:party -- 1000   # Party balance by group size and strategy
 ```
 
-The development entry is `dev.html`. To include a shared soundtrack, place `theme.mp3` at the repository root before building. The build copies the audio into `dist/` and loads it from beside the HTML. Without that file, the music control opens the device picker. The build creates the game at `dist/index.html` and copies it to `index.html`. Publish tested changes and the matching root HTML to `main`. GitHub Actions checks the build and deploys it to the existing Pages site.
+The development entry is `dev.html`. To include a shared soundtrack, place `theme.mp3` at the repository root before building. The build copies the supplied `portraits/` directory and audio into `dist/` and loads these files from beside the HTML. Without that file, the music control opens the device picker. The build creates the game at `dist/index.html` and copies it to `index.html`. Publish tested changes and the matching root HTML to `main`. GitHub Actions checks the build and deploys it to the existing Pages site.
 
 Browser checks use Python Playwright after a build. Run `python3 scripts/party_check.py` for Party or `python3 scripts/ui_check.py` for Classic. Set `CHROME_PATH` for a custom Chromium executable. The Party check exercises native audio playback, screen transitions, mute and resume.
+
+For a multi-device check, serve `dist/` at `http://127.0.0.1:8282` and run a local PeerServer on port 9000 with path `/`. Loopback-only hosts also need a STUN listener on 127.0.0.1 port 3478. Run `python3 scripts/phones_check.py`. The local connection settings apply only on localhost or 127.0.0.1 with `?peer=local`. The browser check uses isolated mobile contexts with actual WebRTC connections.
 
 ## Code
 
 | Path | Contents |
 |---|---|
 | `src/core/party.ts` | Party actions, powers, clock, rewards, vote and outcome |
+| `src/core/table.ts` | Room seats, voting, move validation and replay |
+| `src/ui/phones.ts` | Phone connections and recovery |
 | `src/core/data.ts` | Shared locations, roster and Classic card text |
 | `src/core/types.ts`, `src/core/config.ts` | Classic game state and tuning |
 | `src/core/engine.ts`, `src/core/ai.ts` | Classic actions, validation and computer seats |

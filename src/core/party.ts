@@ -59,9 +59,9 @@ export const down = (s: Party) => s.engines.filter((e) => !e.hp).length;
 export const rewind = (s: Party) => Math.min(s.clock, Math.ceil(s.players.length / 2));
 export const salvo = (s: Party) => s.players.length * 2 + 1;
 export const rewards: Record<Reward, string> = {
-  time: '−2 clock',
+  time: 'Gain 2 min',
   charge: '+4 dice next roll',
-  short: 'Less health',
+  short: 'Easiest target',
 };
 export const plans = {
   rush: { name: 'Accelerate', effect: '+1 extra tick' },
@@ -133,7 +133,7 @@ export function powerInfo(id: HeroId, final: boolean) {
     thor: { dice: 5, detail: 'Add 2 hits' },
     hulk: { dice: 6, detail: 'Double hits count as 3' },
     widow: { dice: 5, detail: 'Reroll all blanks once' },
-    witch: { dice: 5, detail: 'Turn the clock back 1' },
+    witch: { dice: 5, detail: 'Get 1 min back' },
   }[id];
   return { ...profile, dice: profile.dice + extra };
 }
@@ -170,7 +170,7 @@ export function playParty(s: Party, a: Move, target: number): Beat[] {
       heroes ? 'win' : 'loss',
       heroes ? 'Manhattan survives' : 'Doomsday',
       heroes
-        ? `${who} lands the final blow with ${s.limit - s.clock} tick${s.limit - s.clock === 1 ? '' : 's'} left.`
+        ? `${who} lands the final blow with ${s.limit - s.clock} minute${s.limit - s.clock === 1 ? '' : 's'} left.`
         : `The clock struck midnight. Doom had ${s.boss} HP left.`,
     );
   };
@@ -184,7 +184,7 @@ export function playParty(s: Party, a: Move, target: number): Beat[] {
     s.last =
       a === 'salvo'
         ? `Team strike dealt ${amount} damage.`
-        : `The team won back ${amount} tick${amount === 1 ? '' : 's'}.`;
+        : `The team won back ${amount} minute${amount === 1 ? '' : 's'}.`;
     record(s.last);
     scene('rally', 'Assemble!', s.last + ' All ultimate powers ready.');
     // Breaking the shield on the second action postpones the counter until after the vote.
@@ -201,7 +201,7 @@ export function playParty(s: Party, a: Move, target: number): Beat[] {
   } else {
     const special = a === 'power';
     const fin = s.phase === 'final';
-    const name = special ? HEROES[p.id].power.name : 'Strike';
+    const name = special ? HEROES[p.id].power.name : 'Attack';
     if (special) {
       p.powers++;
       p.ready = false;
@@ -272,7 +272,7 @@ export function playParty(s: Party, a: Move, target: number): Beat[] {
     s.armor = !s.countered && s.plan === 'armor' ? 3 : 0;
     s.bonus += s.passDice - (!s.countered && s.plan === 'drain' ? 2 : 0);
     const response = s.countered ? 'Plan blocked' : threat.name;
-    const note = `Clock +${total}${s.armor ? ' · 3 hits shielded' : !s.countered && s.plan === 'drain' ? ' · −2 dice next roll' : ''}`;
+    const note = `−${total} min${s.armor ? ' · 3 hits shielded' : !s.countered && s.plan === 'drain' ? ' · −2 dice next roll' : ''}`;
     record(`${response} · ${note}`);
     if (s.clock === s.limit) {
       end(false);

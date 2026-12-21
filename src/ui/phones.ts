@@ -1,0 +1,364 @@
+import Peer, { type DataConnection } from 'peerjs';
+import { addPlayer, applyIntent, validTable, replay, type Table, type Intent } from '../core/table';
+
+const storage = 'ctd-phones-1';
+const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const random = (n: number) =>
+  Array.from(crypto.getRandomValues(new Uint8Array(n)), (x) => alphabet[x % alphabet.length]).join('');
+export const validCode = (code: string) => /^[A-HJ-NP-Z2-9]{6}$/.test(code);
+const prefix = 'countdowntodoom-v1-';
+export const invite = (code: string) =>
+  location.origin +
+  location.pathname +
+  (['localhost', '127.0.0.1'].includes(location.hostname) ? location.search : '') +
+  '#join=' +
+  code;
+export const joinCode = () => location.hash.match(/^#join=([A-HJ-NP-Z2-9]{6})$/i)?.[1]?.toUpperCase() || '';
+type Ticket = {
+  code: string;
+  name: string;
+  secret: string;
+  hosting: boolean;
+  saved?: { table: Table; keys: string[] };
+};
+type Wire =
+  | { type: 'join'; secret: string; name: string }
+  | { type: 'action'; input: Intent; seed: number | null; revision: number }
+  | { type: 'frame'; table: Table; index: number }
+  | { type: 'error'; reason: string }
+  | { type: 'ping' | 'pong' | 'leave' };
+
+export function restoreTicket(): Ticket | null {
+  try {
+    const data = JSON.parse(sessionStorage.getItem(storage) || 'null') as Ticket | null;
+    if (!data || !validCode(data.code) || (data.hosting && (!data.saved || !validTable(data.saved.table))))
+      return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+export function newTicket(name: string, code?: string): Ticket {
+  return { code: code || random(6), name: name.trim().slice(0, 16), secret: random(26), hosting: !code };
+}
+function send(c: DataConnection, message: Wire) {
+  if (c.open) {
+    try {
+      c.send(JSON.stringify(message));
+    } catch {
+      c.close();
+    }
+  }
+}
+function parse(data: unknown): Wire | null {
+  if (typeof data !== 'string' || data.length > 24000) return null;
+  try {
+    return JSON.parse(data) as Wire;
+  } catch {
+    return null;
+  }
+}
+
+export class Phones {
+  table: Table = { seats: [], seed: null, steps: [] };
+  me = -1;
+  status: 'connecting' | 'live' | 'failed' = 'connecting';
+  notice = '';
+  private keys: string[] = [];
+  private links = new Map<string, DataConnection>();
+  private parent?: DataConnection;
+  private peer?: Peer;
+  private timer?: number;
+  private pulse?: number;
+  private retryTimer?: number;
+  private retryCount = 0;
+  private sent = false;
+  private last = new Map<DataConnection, number>();
+  private opened = false;
+  get host() {
+    return this.ticket.hosting;
+  }
+  get code() {
+    return this.ticket.code;
+  }
+  get pending() {
+    return this.sent;
+  }
+
+  constructor(
+    private ticket: Ticket,
+    private update: () => void,
+  ) {
+    if (this.host) {
+      this.me = 0;
+      if (ticket.saved) {
+        this.table = ticket.saved.table;
+        this.keys = ticket.saved.keys;
+        this.table.seats.forEach((s, i) => (s.online = i === 0));
+      } else {
+        addPlayer(this.table, ticket.name);
+        this.keys = [ticket.secret];
+      }
+    }
+  }
+
+  private persist() {
+    if (this.host) this.ticket.saved = { table: this.table, keys: this.keys };
+    try {
+      sessionStorage.setItem(storage, JSON.stringify(this.ticket));
+    } catch {
+      /* optional recovery */
+    }
+  }
+  connect() {
+    this.shutdown();
+    this.status = 'connecting';
+    this.sent = false;
+    this.notice = this.retryCount ? 'Reconnecting to the room…' : '';
+    this.update();
+    // Use a local PeerServer only for explicit loopback tests. Live games use
+    // PeerJS Cloud signalling and browser data channels. No account required.
+    const local =
+      ['127.0.0.1', 'localhost'].includes(location.hostname) &&
+      new URLSearchParams(location.search).get('peer') === 'local';
+    const server = local
+      ? {
+          host: location.hostname,
+          port: 9000,
+          path: '/',
+          secure: false,
+          config: { iceServers: [{ urls: 'stun:127.0.0.1:3478' }] },
+        }
+      : {};
+    const id = prefix + this.code;
+    let client: Peer;
+    try {
+      client = new Peer(this.host ? id : prefix + random(20), { ...server, debug: 0 });
+    } catch {
+      return this.fail('This browser cannot connect phones. Try Safari or Chrome.');
+    }
+    this.peer = client;
+    this.timer = window.setTimeout(
+      () => this.retry('Couldn’t reach the room. Check the code and try the same Wi-Fi.'),
+      15000,
+    );
+    client.on('error', (err) => {
+      if (client !== this.peer) return;
+      if (this.status === 'live' && this.host && err.type !== 'unavailable-id') return;
+      if (this.status === 'live' && this.parent?.open) return;
+      if (err.type === 'peer-unavailable')
+        return this.retry('Room unavailable. Check the code and keep the host’s screen open.');
+      if (err.type === 'unavailable-id') return this.retry('Room code in use. Wait a few seconds and retry.');
+      this.retry('Can’t reach the connection service. Check your internet or share one screen.');
+    });
+    client.on('disconnected', () => {
+      if (this.peer !== client || this.status !== 'live') return;
+      if (this.host) {
+        this.notice = 'Reconnecting • New players may need to wait.';
+        this.update();
+      }
+    });
+    client.on('connection', (c) => {
+      if (this.host && this.peer === client && c.serialization === 'raw') this.accept(c);
+      else c.close();
+    });
+    client.on('open', () => {
+      if (client !== this.peer) return;
+      if (this.host) {
+        this.live();
+        this.publish();
+      } else if (!this.parent) this.join(client.connect(id, { serialization: 'raw', reliable: true }));
+    });
+    this.pulse = window.setInterval(() => {
+      if (client.disconnected && !client.destroyed) {
+        try {
+          client.reconnect();
+        } catch {
+          /* try again next pulse */
+        }
+      }
+      for (const [c, time] of this.last) {
+        if (Date.now() - time > 20000) {
+          this.last.delete(c);
+          c.close();
+        } else send(c, { type: 'ping' });
+      }
+    }, 5000);
+  }
+
+  private live() {
+    window.clearTimeout(this.timer);
+    this.status = 'live';
+    this.notice = '';
+    this.retryCount = 0;
+    this.opened = true;
+    this.persist();
+  }
+  private retry(reason: string) {
+    this.shutdown();
+    if ((this.opened || this.ticket.saved) && this.retryCount++ < 4) {
+      this.status = 'connecting';
+      this.notice = 'Reconnecting to the room…';
+      this.retryTimer = window.setTimeout(() => this.connect(), 1800 + this.retryCount * 600);
+      this.update();
+    } else this.fail(reason);
+  }
+  private fail(reason: string) {
+    this.shutdown();
+    this.status = 'failed';
+    this.notice = reason;
+    this.update();
+  }
+  private watch(c: DataConnection, receive: (msg: Wire) => void, close: () => void) {
+    const client = this.peer;
+    let closed = false;
+    const finish = () => {
+      if (closed || this.peer !== client) return;
+      closed = true;
+      this.last.delete(c);
+      close();
+    };
+    c.on('open', () => this.last.set(c, Date.now()));
+    c.on('error', finish);
+    c.on('close', finish);
+    c.on('data', (data) => {
+      if (closed || client !== this.peer) return;
+      const m = parse(data);
+      if (!m) return;
+      this.last.set(c, Date.now());
+      if (m.type === 'ping') send(c, { type: 'pong' });
+      else if (m.type !== 'pong') receive(m);
+    });
+  }
+  private join(c: DataConnection) {
+    this.parent = c;
+    c.on('open', () => send(c, { type: 'join', name: this.ticket.name, secret: this.ticket.secret }));
+    this.watch(
+      c,
+      (m) => {
+        if (m.type === 'error')
+          return this.fail(typeof m.reason === 'string' ? m.reason.slice(0, 160) : 'Room closed.');
+        if (
+          m.type !== 'frame' ||
+          !validTable(m.table) ||
+          !Number.isInteger(m.index) ||
+          !m.table.seats[m.index]
+        )
+          return;
+        try {
+          replay(m.table);
+        } catch {
+          return;
+        }
+        this.table = m.table;
+        this.me = m.index;
+        this.sent = false;
+        this.live();
+        this.update();
+      },
+      () => this.retry('Host disconnected. Ask them to reopen the game in the same tab.'),
+    );
+  }
+  private accept(c: DataConnection) {
+    let secret = '';
+    const reject = (reason: string) => {
+      send(c, { type: 'error', reason });
+      window.setTimeout(() => c.close(), 300);
+    };
+    this.watch(
+      c,
+      (m) => {
+        if (!secret && m.type === 'join') {
+          if (
+            typeof m.name !== 'string' ||
+            typeof m.secret !== 'string' ||
+            !/^[A-HJ-NP-Z2-9]{26}$/.test(m.secret)
+          )
+            return;
+          const index = this.keys.indexOf(m.secret);
+          if (index === 0) return reject('That seat is reserved.');
+          if (index < 0) {
+            if (this.table.seed !== null) return reject('Already playing. Rejoin from your original tab.');
+            if (!addPlayer(this.table, m.name)) return reject('Room full. Six players are already here.');
+            this.keys.push(m.secret);
+          } else this.table.seats[index].online = true;
+          secret = m.secret;
+          const old = this.links.get(secret);
+          this.links.set(secret, c);
+          old?.close();
+          this.publish();
+          return;
+        }
+        if (!secret || this.links.get(secret) !== c) return;
+        const index = this.keys.indexOf(secret);
+        if (m.type === 'leave') {
+          if (this.table.seed === null) this.dispatch({ kind: 'drop', index });
+          else c.close();
+        } else if (m.type === 'action') {
+          if (applyIntent(this.table, index, m.input, m.seed, m.revision)) this.publish();
+          else this.frame(secret, c);
+        }
+      },
+      () => {
+        if (this.links.get(secret) !== c) return;
+        this.links.delete(secret);
+        const seat = this.table.seats[this.keys.indexOf(secret)];
+        if (seat) {
+          seat.online = false;
+          delete seat.call;
+          this.publish();
+        }
+      },
+    );
+  }
+  private frame(secret: string, c: DataConnection) {
+    send(c, { type: 'frame', table: this.table, index: this.keys.indexOf(secret) });
+  }
+  private publish() {
+    this.persist();
+    this.links.forEach((c, secret) => this.frame(secret, c));
+    this.update();
+  }
+  dispatch(input: Intent) {
+    if (this.status !== 'live' || this.sent) return;
+    const seed = this.table.seed,
+      revision = this.table.steps.length;
+    if (!this.host) {
+      if (!this.parent?.open) return this.retry('Host disconnected.');
+      this.sent = true;
+      send(this.parent, { type: 'action', input, seed, revision });
+    } else if (applyIntent(this.table, 0, input, seed, revision)) {
+      if (input.kind === 'drop') {
+        const [secret] = this.keys.splice(input.index, 1);
+        const c = this.links.get(secret);
+        this.links.delete(secret);
+        if (c) {
+          send(c, { type: 'error', reason: 'The host removed your seat.' });
+          window.setTimeout(() => c.close(), 300);
+        }
+      }
+      this.publish();
+    }
+  }
+  leave() {
+    if (this.parent) send(this.parent, { type: 'leave' });
+    this.links.forEach((c) => send(c, { type: 'error', reason: 'The host closed this room.' }));
+    try {
+      sessionStorage.removeItem(storage);
+    } catch {
+      /* private mode */
+    }
+    window.setTimeout(() => this.shutdown(), 180);
+  }
+  private shutdown() {
+    const p = this.peer;
+    this.peer = this.parent = undefined;
+    window.clearInterval(this.pulse);
+    window.clearTimeout(this.timer);
+    window.clearTimeout(this.retryTimer);
+    this.last.clear();
+    this.links.clear();
+    if (this.host) this.table.seats.forEach((s, i) => (s.online = !i));
+    p?.destroy();
+  }
+}

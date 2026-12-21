@@ -32,7 +32,27 @@ export const icon = (id: keyof typeof paths) =>
   `<svg viewBox="0 0 24 24" class="ico" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[id]}"/></svg>`;
 export const art = (id: HeroId) => {
   const index = HERO_IDS.indexOf(id);
-  return `--hc:${HEROES[id].color};--px:${(index % 3) * 50}%;--py:${index > 2 ? 100 : 0}%`;
+  // Badge centres in the supplied 2481 × 1754 sprite sheet. Size the
+  // background to the circular window, independent of the screen density.
+  const [x, y, size] = {
+    cap: [223, 1516, 332],
+    iron: [1449, 237, 321],
+    thor: [1063, 644, 330],
+    hulk: [1056, 1090, 330],
+    widow: [228, 242, 321],
+    witch: [1067, 235, 323],
+  }[id];
+  const badge = `--sheet:${248100 / size}% auto;--badge:${((x - size / 2) * 100) / (2481 - size)}% ${((y - size / 2) * 100) / (1754 - size)}%`;
+  const [crop, portrait, focal] = {
+    cap: [100, 0, 9],
+    iron: [100, 2, 12],
+    thor: [177, 19, 22],
+    hulk: [100, 32, 33],
+    widow: [128, 13, 18],
+    witch: [100, 10, 20],
+  }[id];
+  const photo = `--photo:url('./portraits/${id}.${id === 'iron' ? 'webp' : 'jpeg'}');--crop:${crop}%;--face-y:${portrait}%;--focal:${focal}%`;
+  return `${badge};${photo};--hc:${HEROES[id].color};--px:${(index % 3) * 50}%;--py:${index > 2 ? 100 : 0}%`;
 };
 export const sparks = () =>
   `<div class="embers" aria-hidden="true">${Array.from({ length: 26 }, (_, i) => `<i style="left:${(13 * i + 3) % 100}%;animation-duration:${6 + (i % 8)}s;animation-delay:-${(i * 1.378) % 12}s"></i>`).join('')}</div>`;
@@ -170,14 +190,21 @@ export async function cinematic(
   if (big) sfx(theme === 'loss' ? 'lose' : theme === 'break' ? 'unbound' : 'win');
   else sfx(theme === 'destroy' ? 'boom' : theme === 'doom' ? 'order' : theme === 'team' ? 'rescue' : 'hit');
   if (speed === 'instant') return;
+  const towers = ['break', 'win', 'loss'].includes(theme)
+    ? `<div aria-hidden="true" class="skyline">${Array.from(
+        { length: 24 },
+        (_, i) =>
+          `<i style="height:${20 + ((i * 37) % 81)}%;--fall:${(i % 2 ? -1 : 1) * (9 + (i % 9))}deg;--delay:${((i * 17) % 10) * 0.08}s"></i>`,
+      ).join('')}</div>`
+    : '';
   const html = `<div class="cut ${theme} ${big ? 'major' : ''}" style="${hero ? art(hero) : ''}">
     ${hero ? '<div class="cut-art power-tile"></div>' : ''}
-    ${big ? sparks() : ''}<div class="cut-text"><small>${captions[theme] || ''}</small>
+    ${towers}${big ? sparks() : ''}<div class="cut-text"><small>${captions[theme] || ''}</small>
     <div class="cut-title">${safe(title)}</div><div class="cut-sub">${safe(sub)}</div></div>
     ${big ? '<span class="skip-cut">Tap to skip</span>' : ''}</div>`;
   await timedOverlay(
     host,
     html,
-    (big ? 2350 : theme === 'power' ? 750 : 1220) * (speed === 'fast' ? 0.57 : 1),
+    (big ? 2350 : theme === 'power' ? 1150 : 1220) * (speed === 'fast' ? 0.57 : 1),
   );
 }

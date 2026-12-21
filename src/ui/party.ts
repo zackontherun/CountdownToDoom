@@ -1,3 +1,7 @@
+import { replay } from '../core/table';
+import { Phones, invite, newTicket, restoreTicket, joinCode, validCode } from './phones';
+import { connectView, roomView, mission } from './room-view';
+import { fire } from './impact';
 import { HEROES, HERO_IDS, LOCATIONS } from '../core/data';
 import {
   createParty,
@@ -8,7 +12,6 @@ import {
   down,
   playParty,
   canPlay,
-  plans,
   powerInfo,
   rewind,
   rewards,
@@ -18,6 +21,7 @@ import {
   type Party,
   type Seat,
   type Move,
+  type Beat,
 } from '../core/party';
 import type { HeroId } from '../core/types';
 import { sfx, showRoll, type Speed } from './fx';
@@ -38,21 +42,54 @@ export function savedParty(): Party | null {
     return null;
   }
 }
-export const guide = `<div class="rules"><h2>Party Mode</h2>
-  <p>Pass one screen around the table. Pick an engine and take <b>two actions</b>. Destroy any two engines to break the shield. Then beat Doom before the clock fills.</p>
-  <p><b>Strike</b> as often as you like. Each star on the dice deals one hit.</p>
-  <p><b>Power</b> is your personal attack. <b>Team up</b> blocks Doom’s plan and gives the next player two bonus dice. Each is yours to use once, then both recharge when the shield breaks.</p>
-  <p>Doom adds one tick after each turn, even when blocked. Check his plan for extra danger. No one gets knocked out.</p>
-  <p>When the shield breaks, vote together. Take time back or hit Doom with a team attack. Everyone gets their ultimate form.</p></div>`;
+export const guide = `<div class="rules quick-rules"><h2>Win as a team</h2>
+  ${mission}
+  <button data-p="practice" class="gold">${icon('play')} Try a practice turn</button>
+  <h3>Take two moves, then switch players</h3>
+  <p>We select a weak engine for you. Tap a different one to change targets. <b>Attack</b> rolls the dice. Each star deals one damage before armour.</p>
+  <p><b>Power hit</b> is a stronger attack. <b>Team up</b> stops Doom’s extra effect and adds two dice to your friend’s next roll. Each recharges when the shield breaks.</p>
+  <p>Take as long as you like. Doom moves the clock at least one minute closer to midnight after each turn. At zero he wins. When his shield breaks, vote to take time back or hit him together.</p></div>`;
+function practice(step: number) {
+  const lines = [
+    [
+      'Break the shield',
+      'Your friends destroyed one engine. The next one has 3 health. Tap Power hit to roll.',
+      'Power hit',
+    ],
+    [
+      'Shield down',
+      'You rolled 3 stars and dealt 3 damage. The second engine is gone. Now the whole team votes. Choose a team strike to hit Doom.',
+      'Team strike',
+    ],
+    [
+      'Finish Doom',
+      'The team hit left Doom with 2 health. The vote was free, so you still have one move. Tap Attack.',
+      'Attack',
+    ],
+    [
+      'You won together',
+      'Two stars took Doom to zero. In a full game, after your two moves Doom takes time off the clock and your friend goes next. Win before time runs out.',
+      'Got it',
+    ],
+  ][step];
+  return `<section class="practice">
+    <div class="p-over">Practice · ${step < 3 ? 'Step ' + (step + 1) + ' of 3' : 'Complete'}</div>
+    <h2>${lines[0]}</h2>
+    ${step === 0 ? reactor(9) : `<div class="trial-dial">${step === 3 ? icon('yes') : 'DOOM'}<strong>${[0, 7, 2, 0][step]}</strong></div>`}
+    <b>${['Engine · 3 health', 'Doom · 7 health', 'Doom · 2 health', 'Doom defeated'][step]}</b>
+    <p>${lines[1]}</p>
+    <button class="gold" ${step === 3 ? 'data-m="close"' : `data-p="practice" data-step="${step + 1}"`}>${icon(step === 0 || step === 1 ? 'bolt' : step === 2 ? 'dice' : 'yes')}${lines[2]}</button>
+  </section>`;
+}
 const avatar = (id: HeroId) => `<i class="portrait power-tile" aria-hidden="true" style="${art(id)}"></i>`;
 const name = (p: Seat) => safe(playerName(p));
 const bar = (value: number, max: number) =>
   `<i class="meter"><i style="width:${(value / max) * 100}%"></i></i>`;
 const meter = (
   s: Party,
-) => `<div class="p-clock ${s.limit - s.clock <= 4 ? 'critical' : ''}" aria-label="Doom Clock ${s.clock} of ${s.limit}">
-   <div>${icon('time')}<b>Doom Clock</b><strong>${s.clock} <small>/ ${s.limit}</small></strong></div>
-   <div class="ticks">${Array.from({ length: s.limit }, (_, i) => `<i class="${i < s.clock ? 'spent' : s.phase !== 'end' && i < s.clock + ticks(s) ? 'pending' : ''}"></i>`).join('')}</div></div>`;
+) => `<div class="p-clock ${s.limit - s.clock <= 4 ? 'critical' : ''}" aria-label="${s.limit - s.clock} minutes to midnight. You lose at zero.">
+   <div>${icon('time')}<b>Midnight in</b><strong>${s.limit - s.clock} <small>min</small></strong></div>
+   <div class="ticks">${Array.from({ length: s.limit }, (_, i) => `<i class="${i >= s.limit - s.clock ? '' : s.phase !== 'end' && i >= s.limit - s.clock - ticks(s) ? 'pending' : 'spent'}"></i>`).join('')}</div></div>`;
 const head = (s?: Party) => `<header class="p-head">
   <button data-p="${s ? 'menu' : 'home'}" class="p-plain" aria-label="${s ? 'Game menu' : 'Back to title'}">${icon(s ? 'menu' : 'back')}</button>
   <div class="p-brand">${s ? `Round ${round(s)}` : 'Party Mode'}</div>${s ? meter(s) : '<span class="p-spacer"></span>'}
@@ -62,14 +99,14 @@ function setup(players: Seat[]) {
   return `<div class="party-page roster-page">${head()}
     <div class="roster-inner"><div class="p-over">2–6 friends &nbsp; / &nbsp; One screen</div>
     <h1>Choose your team</h1>
-    <p>Pick a card for each player. Add names if you like. Doom plays automatically.</p>
+    <p>One hero per person. Take two moves each, then pass the screen.</p>
     <div class="roster">${HERO_IDS.map((id) => {
       const d = HEROES[id],
         seat = players.find((p) => p.id === id);
       return `<article class="p-card ${seat ? 'on' : ''}" style="${art(id)}">
         <button class="roster-pick" data-p="pick" data-id="${id}" aria-pressed="${!!seat}">
           <span class="card-art power-tile"></span><span class="card-check">${icon(seat ? 'yes' : 'plus')}</span>
-          <span class="card-words"><small>${d.role}</small><strong>${d.name}</strong>
+          <span class="card-words">${avatar(id)}<small>${d.role}</small><strong>${d.name}</strong>
           <b>${d.power.name}</b><span>${powerInfo(id, false).detail}</span></span>
         </button>
         ${
@@ -79,7 +116,7 @@ function setup(players: Seat[]) {
         }
         </article>`;
     }).join('')}</div>
-    <div class="launch"><div><b>${n} selected</b><span>${n < 2 ? 'Choose at least two heroes' : 'Destroy two engines. Then take down Doom.'}</span></div>
+    <div class="launch"><div><b>${n} selected</b><span>${n < 2 ? 'Choose at least two heroes' : 'Break the shield, then defeat Doom.'}</span></div>
       <button class="gold" data-p="start" ${n < 2 ? 'disabled' : ''}>Start game ${icon('right')}</button>
     </div></div></div>`;
 }
@@ -100,78 +137,106 @@ function reactor(i: number) {
       <ellipse cx="75" cy="127" rx="57" ry="13"/>
     </g></svg>`;
 }
-function city(s: Party, target: number) {
+function city(s: Party, target: number, wait: boolean) {
   if (s.phase === 'final')
-    return `<div class="boss-board" data-zone="-1">
-    <div class="boss-dial"><div class="dial-art"></div><span>DOOM</span><strong>${s.boss}</strong><span>of ${s.maxBoss} HP</span></div>
-    ${bar(s.boss, s.maxBoss)}<span class="p-over">Shield down</span></div>`;
+    return `<div class="boss-board ${s.boss <= Math.ceil(s.maxBoss / 4) ? 'finisher' : ''}" data-zone="-1">
+    <div class="boss-dial"><div class="dial-art"></div><span>DOOM</span><strong>${s.boss}</strong><span>health left</span></div>
+    ${bar(s.boss, s.maxBoss)}<span class="p-over">${s.boss <= 6 ? 'Finish him now' : 'Shield gone · Powers restored'}</span></div>`;
   return `<div class="sites-row">${s.engines
     .map(
       (
         e,
         i,
-      ) => `<button class="p-engine ${target === i ? 'selected' : ''}" data-p="target" data-zone="${i}" ${e.hp ? '' : 'disabled'} aria-pressed="${i === target}">
-    <span class="site-number">${!e.hp ? 'Offline' : target === i ? 'Targeted' : `Engine 0${i + 1}`}</span>
+      ) => `<button class="p-engine ${target === i ? 'selected' : ''}" data-p="target" data-zone="${i}" ${wait ? 'aria-disabled="true" tabindex="-1"' : ''} ${e.hp ? '' : 'disabled'} aria-pressed="${i === target}">
+    <span class="site-number">${!e.hp ? 'Offline' : target === i ? 'Target' : `Engine ${i + 1}`}</span>
     ${reactor(i)}<strong>${LOCATIONS[e.loc].name}</strong>
-    <span class="p-health">${e.hp ? `${e.hp} / ${e.max} HP` : 'Destroyed'}</span>
+    <span class="p-health">${e.hp ? `${e.hp} health` : 'Destroyed'}</span>
     ${bar(e.hp, e.max)}<span class="perk">${e.hp ? rewards[e.reward] : icon('yes')}</span>
   </button>`,
     )
     .join('')}</div>`;
 }
-function instruction(s: Party, target: number) {
-  const p = currentPlayer(s);
-  if (s.clock + ticks(s) >= s.limit)
-    return s.clock + 1 < s.limit && !s.countered && p.link
-      ? 'Team up to stop the extra ticks or try to finish the fight.'
-      : 'Last chance! The clock fills at the end of this turn.';
-  if (!p.ready && (!p.link || s.countered))
-    return s.phase === 'final'
-      ? 'Strike to damage Doom. Each star deals one hit.'
-      : 'Pick an engine, then strike. Each star deals one hit.';
-  if (s.phase === 'final')
-    return p.ready
-      ? 'Your ultimate is ready. Hit Doom before the clock fills.'
-      : 'Every hit counts. Finish Doom before the clock fills.';
-  if (s.turn === 0 && s.ap === 2) return 'Pick any engine, then tap your gold power to attack.';
-  if (s.turn === 0 && s.countered) return 'Plan blocked. Use your gold power or strike to finish your turn.';
-  if (s.turn === 0 && p.ready) return 'One action left. Use your power or team up to stop the extra tick.';
-  if (s.turn === 0) return 'One action left. Strike again or team up to stop the extra tick.';
-  if (!s.countered && p.link && ticks(s) > 1)
-    return 'Team up to block the extra tick and boost your teammate.';
-  if (s.engines[target].hp <= 4) return 'This engine is nearly down. A strike might finish it.';
-  return 'Focus on two engines. You can change targets before any attack.';
+function watching(s: Party, room?: Phones) {
+  const turn = s.turn % s.players.length;
+  return !!room && room.me !== turn && !(room.host && !room.table.seats[turn].online);
 }
-function commands(s: Party, target: number) {
+function commands(s: Party, target: number, room?: Phones) {
   const p = currentPlayer(s),
     d = HEROES[p.id],
     next = nextPlayer(s);
   const fin = s.phase === 'final',
     special = powerInfo(p.id, fin);
+  const place = fin ? 'Doom' : LOCATIONS[s.engines[target].loc].name;
+  const life = fin ? s.boss : s.engines[target].hp;
+  const remaining = s.limit - s.clock;
+  const canHelp = canPlay(s, 'assist', target);
+  const cover =
+    canHelp &&
+    ticks(s) > 1 &&
+    remaining > 1 &&
+    (remaining <= ticks(s) || (s.ap === 1 && !(fin && life <= 4)));
+  const best = cover ? 'assist' : p.ready && (fin || life > 2) ? 'power' : 'strike';
+  const wait = watching(s, room);
+  const myCall = room?.table.seats[room.me]?.call;
+  const calls = room?.table.seats.filter((x) => x.online && x.call) || [];
+  const hits = calls.filter((x) => x.call === 'hit').length;
+  const count = calls.length
+    ? `<strong class="chants">Team · Attack ${hits}${canHelp ? ' / Team up ' + (calls.length - hits) : ''}</strong>`
+    : '';
+  const active = room && room.me !== s.turn % s.players.length;
+  const suggestion =
+    best === 'assist'
+      ? `Tap Team up to buy time and give ${name(next)} 2 extra dice.`
+      : `Use ${best === 'power' ? 'Power hit' : 'Attack'} on ${place}. ${remaining <= ticks(s) ? 'Last chance this turn!' : 'Each star deals 1 damage.'}`;
+  const advice = wait
+    ? `${name(p)} has the controls. ${next.id === room!.table.seats[room!.me].id ? 'You’re next.' : 'Suggest a move.'}`
+    : suggestion;
   const action = (a: Move, label: string, detail: string, symbol: 'dice' | 'bolt' | 'shield') =>
-    `<button data-p="move" data-move="${a}" ${canPlay(s, a, target) ? '' : 'disabled'}>${icon(symbol)}<span><b>${label}</b><small>${detail}</small></span></button>`;
+    `<button class="${a === best ? 'best' : ''}" data-p="move" data-move="${a}" ${canPlay(s, a, target) ? '' : 'disabled'}>${icon(symbol)}<span><b>${label}</b><small>${detail}</small></span></button>`;
+  const call = (id: string, label: string) =>
+    `<button data-p="call" data-call="${id}" aria-pressed="${id === myCall}">${icon(id === myCall ? 'yes' : id === 'hit' ? 'bolt' : 'shield')}<b>${label}</b></button>`;
+  const benefit =
+    ticks(s) > 1 ? `Save ${ticks(s) - 1} min` : s.plan === 'armor' ? 'Stop armour' : 'Stop drain';
   return `<div class="command" style="${art(p.id)}"><div class="command-top">
-    ${avatar(p.id)}<div class="active-player"><small>${p.name ? d.name + ' · ' : ''}${fin ? d.levels[1].title : 'Your turn'}</small>
-    <strong>${name(p)}</strong></div><div class="actions-left">${s.ap} action${s.ap === 1 ? '' : 's'} left</div>
+    ${avatar(p.id)}<div class="active-player"><small>${wait ? 'Playing now' : active ? 'Offline · Play for' : 'Your turn'}${p.name ? ' · ' + d.name : ''}</small>
+    <strong>${name(p)}</strong></div><div class="actions-left">${s.ap} move${s.ap === 1 ? '' : 's'} left</div>
     <button class="p-plain" data-p="log" aria-label="Recent moves">${icon('log')}</button></div>
-    <div class="tip" aria-live="polite">${instruction(s, target)}</div>
-    <div class="commands">
-      ${action('strike', 'Strike', `Roll ${diceCount(s, false)} dice`, 'dice')}
-      ${action('power', d.power.name, p.ready ? `${diceCount(s, true)} dice · ${special.detail}` : fin ? 'Ultimate used' : 'Recharges at shield break', 'bolt')}
-      ${action('assist', 'Team up', p.link && !s.countered ? `Block plan · +2 dice for ${name(next)}` : s.countered ? 'Plan blocked' : fin ? 'Team up used' : 'Recharges at shield break', 'shield')}
-    </div></div>`;
+    <div class="tip" aria-live="polite">${advice} ${count}</div>
+    ${
+      wait
+        ? `<div class="commands calls">${call('hit', 'Suggest attack')}${canHelp ? call('help', 'Suggest team up') : ''}</div>`
+        : `<div class="commands">
+      ${action('strike', 'Attack', `Roll ${diceCount(s, false)} dice`, 'dice')}
+      ${action('power', 'Power hit', p.ready ? `${diceCount(s, true)} dice · ${special.detail}` : fin ? 'Used' : 'Back in the final battle', 'bolt')}
+      ${action('assist', 'Team up', canHelp ? `${benefit} · +2 dice for ${name(next)}` : s.countered ? 'Blocked' : fin ? 'Used' : 'Back in the final battle', 'shield')}
+    </div>`
+    }</div>`;
 }
-function vote(s: Party) {
-  return `<div class="arena-vote"><div class="p-over">The incursion &nbsp; / &nbsp; Team vote</div>
-    <h1>Two worlds collide</h1><p>${safe(s.last)}</p><p>The shield is down. Everyone’s powers recharge. Vote by show of hands. ${name(currentPlayer(s))} breaks a tie.</p>
+function vote(s: Party, room?: Phones) {
+  const members = room?.table.seats || [];
+  const voted = members.filter((p) => p.vote);
+  const mine = members[room?.me ?? -1]?.vote;
+  const votes = (a: string) => (room ? `<b>${voted.filter((p) => p.vote === a).length} votes</b>` : '');
+  const pending = s.ap === 0 && s.clock + ticks(s) >= s.limit;
+  const message = !rewind(s)
+    ? 'You already have all your time. Choose Team strike.'
+    : pending
+      ? s.clock - rewind(s) + ticks(s) < s.limit
+        ? 'Vote for more time or Doom wins this turn.'
+        : 'Doom will reach midnight after the vote.'
+      : 'Who wants more time? Who wants to hit Doom now?';
+  return `<div class="arena-vote"><div class="p-over">Shield down &nbsp; / &nbsp; Team vote</div>
+    <h1>Hit hard or buy time?</h1><p>${safe(s.last)}</p><p>${message} ${room ? 'Vote on your phone.' : 'Show hands and tap the winning choice.'} ${name(currentPlayer(s))} breaks a tie.</p>
     <div class="vote-choices">
-      <button data-p="move" data-move="salvo">${icon('bolt')}<strong>Team strike</strong><span>Deal ${salvo(s)} damage to Doom</span></button>
-      <button data-p="move" data-move="rewind" ${rewind(s) ? '' : 'disabled'}>${icon('time')}<strong>Rewind</strong><span>Turn the clock back ${rewind(s)} tick${rewind(s) === 1 ? '' : 's'}</span></button>
+      <button data-p="move" data-move="salvo" aria-pressed="${mine === 'salvo'}">${icon('bolt')}<strong>Team strike</strong><span>Deal ${salvo(s)} damage to Doom</span>${votes('salvo')}</button>
+      <button data-p="move" data-move="rewind" aria-pressed="${mine === 'rewind'}" ${rewind(s) ? '' : 'disabled'}>${icon('time')}<strong>More time</strong><span>Get ${rewind(s)} min back</span>${votes('rewind')}</button>
     </div>
-    ${s.ap === 0 ? `<p>After the vote, Doom adds ${ticks(s)} tick${ticks(s) === 1 ? '' : 's'}.</p>` : ''}
+    ${room ? `<p role="status">${mine ? 'Vote sent · ' : ''}${voted.length} of ${members.length} voted</p>` : ''}
+    ${s.ap === 0 ? `<p>After the vote, you lose ${ticks(s)} min.</p>` : ''}
+    ${room?.host && mine ? '<button class="btn" data-p="count">Finish vote now</button>' : ''}
     </div>`;
 }
-function results(s: Party) {
+function results(s: Party, room?: Phones) {
   const won = s.winner === 'heroes';
   const sorted = [...s.players].sort((a, b) => b.damage + 4 * b.assists - (a.damage + 4 * a.assists));
   const used = new Set<string>();
@@ -194,10 +259,10 @@ function results(s: Party) {
     used.add(label);
     return `<li>${avatar(p.id)}<div><b>${name(p)}</b><small>${detail}</small></div><strong>${label}</strong></li>`;
   });
-  return `<div class="p-results ${won ? 'won' : ''}"><div class="p-over">Round ${round(s)} &nbsp; / &nbsp; Clock ${s.clock} of ${s.limit}</div>
+  return `<div class="p-results ${won ? 'won' : ''}"><div class="p-over">Round ${round(s)} &nbsp; / &nbsp; ${s.limit - s.clock} min left</div>
     <h1>${won ? 'Heroes win' : 'Doom wins'}</h1><p>${
       won
-        ? `${name(currentPlayer(s))} landed the final hit. ${count(s.limit - s.clock, 'tick')} to spare.`
+        ? `${name(currentPlayer(s))} landed the final hit. ${count(s.limit - s.clock, 'minute')} to spare.`
         : down(s) < 2
           ? 'Midnight. Doom’s shield held. Try focusing on just two engines.'
           : `Midnight. Doom had ${s.boss} HP left.`
@@ -205,7 +270,16 @@ function results(s: Party) {
     <ul>${awards.join('')}</ul>
     <div class="after-credits">${won ? 'The city wakes up to two suns. One of them is getting closer.' : 'In another Manhattan, the clock starts counting backwards.'}</div>
     <button class="post-link" data-p="credits">${icon('play')} Post-credits scene</button>
-    <div class="row"><button class="gold" data-p="again">Rematch ${icon('right')}</button><button class="btn" data-p="roster">Change team</button><button class="btn ghost" data-p="home">Title</button></div></div>`;
+    <div class="row">${
+      room
+        ? room.host
+          ? room.table.seats.every((m) => m.online)
+            ? '<button class="gold" data-p="begin">Rematch</button>'
+            : '<button class="gold" data-p="new-lobby">New room</button>'
+          : '<span>Host can start a rematch</span>'
+        : `<button class="gold" data-p="again">Rematch ${icon('right')}</button><button class="btn" data-p="roster">Change team</button>`
+    }
+      <button class="btn ghost" data-p="home">Title</button></div></div>`;
 }
 function credits(s: Party) {
   const guest = name(currentPlayer(s));
@@ -219,27 +293,28 @@ function credits(s: Party) {
     <button class="gold" data-m="close">Back to results</button>
   </div>`;
 }
-function board(s: Party, target: number) {
+function board(s: Party, target: number, room?: Phones) {
   const final = s.phase === 'final',
-    plan = plans[s.plan];
+    wait = watching(s, room);
   const danger = s.phase !== 'end' && s.limit - s.clock <= Math.max(4, ticks(s));
   return `<div class="party-page battlefield ${s.phase} ${danger ? 'danger' : ''}">${head(s)}
     ${
       s.phase === 'vote'
-        ? vote(s)
+        ? vote(s, room)
         : s.phase === 'end'
-          ? results(s)
+          ? results(s, room)
           : `<div class="arena">
-      <div class="objective"><div class="p-over">${final ? 'Final stand' : `Manhattan &nbsp; / &nbsp; ${down(s)} of 2 down`}</div>
-      <h1>${final ? 'Defeat Doom' : down(s) ? 'Destroy one more engine' : 'Destroy any two engines'}</h1></div>
-      ${city(s, target)}
-      <div class="intel"><span>${s.countered ? 'Plan blocked' : `Doom · ${plan.name}`}</span><b>${s.countered ? 'Clock +1' : ticks(s) > 1 ? `Clock +${ticks(s)} this turn` : `Clock +1 &nbsp;·&nbsp; ${plan.effect}`}</b>
-      ${s.armor ? `<em>${s.armor} shield left</em>` : ''}</div>
-      ${commands(s, target)}
+      <div class="objective"><div class="p-over">${final ? 'Shield down · Final battle' : `Doom’s shield &nbsp; / &nbsp; ${down(s)} of 2 destroyed`}</div>
+      <h1>${final ? 'Defeat Doom' : down(s) ? 'Destroy one more engine' : 'Destroy any two engines'}</h1>
+      <p>${final ? 'Bring his health to zero before time runs out.' : 'Break his shield, then defeat Doom before time runs out.'}</p></div>
+      ${city(s, target, wait)}
+      <div class="intel"><span>After this turn</span><b>−${ticks(s)} min${!s.countered && s.plan === 'armor' ? ' · Doom blocks 3 hits' : !s.countered && s.plan === 'drain' ? ' · Next roll loses 2 dice' : ''}</b>
+      ${s.armor ? `<em>${s.armor} hits blocked first</em>` : ''}</div>
+      ${commands(s, target, room)}
       <div class="turn-order">${s.players
         .map((_, i) => {
           const p = s.players[(s.turn + i) % s.players.length];
-          return `<span>${avatar(p.id)}<span>${i === 0 ? 'Now · ' : i === 1 ? 'Next · ' : ''}${name(p)}</span></span>`;
+          return `<span>${avatar(p.id)}<span>${i === 0 ? 'Now · ' : i === 1 ? 'Next · ' : ''}${name(p)}${room?.table.seats[room.me]?.id === p.id ? ' (you)' : ''}</span></span>`;
         })
         .join('')}</div>
     </div>`
@@ -262,9 +337,94 @@ export function partyUI(
   let target = 0,
     busy = false;
   let squad: Seat[] = HERO_IDS.slice(0, 4).map((id) => ({ id, name: '' }));
+  let room: Phones | undefined;
+  let connecting = false;
+  let nickname = '',
+    code = '';
+  let revision = 0,
+    seed: number | null = null;
   const draw = () => {
-    root.innerHTML = state ? board(state, target) : setup(squad);
+    if (connecting || (room && (!state || room.status !== 'live'))) {
+      const content = room ? roomView(room) : connectView(code, nickname);
+      root.innerHTML = `<div class="party-page phone-page">${head()}${content}</div>`;
+    } else root.innerHTML = state ? board(state, target, room) : setup(squad);
   };
+  function resetRoom() {
+    room?.leave();
+    room = undefined;
+    state = null;
+    seed = null;
+    revision = 0;
+    if (joinCode()) history.replaceState(null, '', location.pathname + location.search);
+  }
+  function phones(requested = '') {
+    resetRoom();
+    code = requested;
+    connecting = true;
+    draw();
+    window.scrollTo(0, 0);
+  }
+  function connect(ticket: ReturnType<typeof newTicket>) {
+    connecting = false;
+    const current = new Phones(ticket, () => {
+      if (room === current) sync();
+    });
+    room = current;
+    room.connect();
+  }
+  function tryResume() {
+    const saved = restoreTicket(),
+      requested = joinCode();
+    if (saved && (!requested || saved.code === requested)) connect(saved);
+    else if (requested) phones(requested);
+    else return false;
+    return true;
+  }
+  // Resolve moves locally on every device. If a phone was asleep for several
+  // actions, jump straight to the latest position instead of replaying a queue.
+  function sync() {
+    if (!room || busy) return;
+    const table = room.table;
+    if (room.status !== 'live') return draw();
+    const previous = state,
+      next = replay(table);
+    const last = table.steps.at(-1);
+    const single = last && previous && next && table.seed === seed && table.steps.length === revision + 1;
+    const changed = table.seed !== seed || table.steps.length !== revision;
+    state = next;
+    revision = table.steps.length;
+    seed = table.seed;
+    if (!next) return draw();
+    if (!previous || changed) {
+      if (
+        !previous ||
+        next.turn !== previous.turn ||
+        next.phase !== previous.phase ||
+        !next.engines[target]?.hp
+      )
+        resetTarget();
+      if (next.phase === 'engines' && last && next.engines[last.target]?.hp) target = last.target;
+      if (!previous || previous.phase === 'end') {
+        deps.close();
+        window.scrollTo(0, 0);
+      }
+    }
+    if (single) {
+      const actor = currentPlayer(previous);
+      const final = previous.phase === 'final';
+      if (last.target >= 0 && previous.phase === 'engines') {
+        root.querySelectorAll<HTMLElement>('.p-engine').forEach((el) => {
+          const aimed = Number(el.dataset.zone) === last.target;
+          el.classList.toggle('selected', aimed);
+          if (previous.engines[Number(el.dataset.zone)].hp)
+            el.querySelector('.site-number')!.textContent = aimed
+              ? 'Target'
+              : 'Engine ' + (1 + Number(el.dataset.zone));
+        });
+      }
+      void animate(next, actor, final, playParty(previous, last.move, last.target));
+    } else draw();
+  }
   function resetTarget() {
     if (!state) return;
     target =
@@ -273,6 +433,7 @@ export function partyUI(
         : -1;
   }
   function persist() {
+    if (room) return;
     try {
       if (state?.phase === 'end') localStorage.removeItem(key);
       else localStorage.setItem(key, JSON.stringify({ ...state, target }));
@@ -281,6 +442,7 @@ export function partyUI(
     }
   }
   function open(resume: boolean) {
+    connecting = false;
     state = resume ? savedParty() : null;
     if (state) {
       squad = state.players.map(({ name, id }) => ({ name, id }));
@@ -300,13 +462,16 @@ export function partyUI(
   }
   async function play(s: Party, a: Move) {
     if (busy || !canPlay(s, a, target)) return;
-    busy = true;
-    root.inert = true;
     const actor = currentPlayer(s);
     const final = s.phase === 'final';
     const beats = playParty(s, a, target);
     if (s.phase !== 'engines' || !s.engines[target]?.hp) resetTarget();
     persist();
+    await animate(s, actor, final, beats);
+  }
+  async function animate(s: Party, actor: Seat, final: boolean, beats: Beat[]) {
+    busy = true;
+    root.inert = true;
     const speed = deps.speed();
     try {
       for (const e of beats) {
@@ -327,13 +492,25 @@ export function partyUI(
         } else if (e.kind === 'impact') {
           const node = root.querySelector<HTMLElement>(`[data-zone="${e.target}"]`);
           if (node && speed !== 'instant') {
+            const hp = e.target < 0 ? s.boss : s.engines[e.target].hp;
+            const blast = e.amount > 0 && hp === 0;
+            const duration = speed === 'fast' ? (blast ? 530 : 310) : blast ? 1000 : 590;
+            if (!deps.reduce()) {
+              fire(node, HEROES[actor.id].color, duration, blast, final);
+              await new Promise((r) => setTimeout(r, duration * 0.24));
+            }
             const label = document.createElement('span');
             label.className = 'damage-pop';
             label.textContent = e.amount ? `−${e.amount}` : 'Miss';
             node.append(label);
             node.classList.add('impact');
             sfx(e.amount ? 'hit' : 'click');
-            await new Promise((r) => setTimeout(r, speed === 'fast' ? 210 : 420));
+            const value = node.querySelector('.p-health, .boss-dial strong');
+            if (value) value.textContent = final ? String(hp) : hp ? hp + ' health' : 'Destroyed';
+            const meter = node.querySelector<HTMLElement>('.meter i');
+            if (meter) meter.style.width = (100 * hp) / (final ? s.maxBoss : s.engines[e.target].max) + '%';
+            if (blast && !deps.reduce()) node.classList.add('shattered');
+            await new Promise((r) => setTimeout(r, duration * 0.76));
           }
         } else {
           const special = e.theme === 'power';
@@ -351,6 +528,7 @@ export function partyUI(
       busy = false;
       root.inert = false;
       draw();
+      if (room && (room.table.steps.length !== revision || room.table.seed !== seed)) sync();
       if (s.phase === 'end' || s.phase === 'vote') window.scrollTo(0, 0);
     }
   }
@@ -359,13 +537,19 @@ export function partyUI(
     const seat = squad.find((p) => p.id === input.dataset.seat);
     if (seat) seat.name = input.value;
   });
+  root.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.target as HTMLElement).id === 'room-code')
+      root.querySelector<HTMLButtonElement>('[data-p=join]')?.click();
+  });
   function menu() {
-    deps.dialog(`<h2>Party Mode</h2><div class="menu-list">
+    deps.dialog(`<h2>${room ? 'Room ' + room.code : 'Party Mode'}</h2>
+      ${room ? `<p>${room.table.seats.map((p, i) => name(p) + (i === room!.me ? ' (you)' : '') + (!p.online ? ' (offline)' : '')).join(' · ')}</p>` : ''}
+      <div class="menu-list">
       <button class="btn primary" data-m="close">Resume</button>
       <button class="btn" data-p="help">How to play</button>
       <button class="btn" data-p="log">Recent moves</button>
       <button class="btn" data-m="settings">Settings</button>
-      <button class="btn ghost" data-p="home">${state?.phase === 'end' ? 'Back' : 'Save and quit'} to title</button></div>`);
+      <button class="btn ghost" data-p="home">${room ? (room.host ? 'Close room' : 'Leave room') : state?.phase === 'end' ? 'Back to title' : 'Save and quit to title'}</button></div>`);
   }
   const submit = (e: Event) => {
     const b = (e.target as Element).closest<HTMLElement>('[data-p]');
@@ -373,8 +557,79 @@ export function partyUI(
     const id = b.dataset.id as HeroId;
     sfx('click');
     switch (b.dataset.p) {
+      case 'practice':
+        deps.dialog(practice(Number(b.dataset.step || '0')));
+        return;
+      case 'host':
+      case 'join': {
+        nickname = root.querySelector<HTMLInputElement>('#nickname')!.value.trim();
+        const requested = root.querySelector<HTMLInputElement>('#room-code')!.value.trim().toUpperCase();
+        if (b.dataset.p === 'join' && !validCode(requested)) {
+          root.querySelector('.entry-error')!.textContent = 'Enter the six characters on the host’s screen.';
+          return;
+        }
+        connect(newTicket(nickname, b.dataset.p === 'host' ? undefined : requested));
+        return;
+      }
+      case 'retry':
+        room?.connect();
+        return;
+      case 'shared':
+        resetRoom();
+        open(false);
+        return;
+      case 'new-lobby':
+      case 'change':
+        phones();
+        return;
+      case 'drop':
+        room?.dispatch({ kind: 'drop', index: Number(b.dataset.index) });
+        return;
+      case 'hero':
+        room?.dispatch({ kind: 'hero', id });
+        return;
+      case 'copy':
+        if (room) {
+          const url = invite(room.code);
+          void (async () => {
+            try {
+              await navigator.clipboard.writeText(url);
+              b.textContent = 'Link copied';
+            } catch {
+              deps.dialog(
+                `<h2>Share this link</h2><p style="overflow-wrap:anywhere;user-select:all">${safe(url)}</p>`,
+              );
+            }
+          })();
+        }
+        return;
+      case 'begin':
+        room?.dispatch({ kind: 'start', seed: crypto.getRandomValues(new Uint32Array(1))[0] });
+        return;
+      case 'call':
+        room?.dispatch({ kind: 'call', call: b.dataset.call === 'hit' ? 'hit' : 'help' });
+        return;
+      case 'count':
+        room?.dispatch({ kind: 'count' });
+        return;
       case 'home':
+        if (room?.host && room.status === 'live' && room.table.seats.length > 1 && state?.phase !== 'end') {
+          deps.dialog(
+            `<h2>Close the room?</h2><p>This ends the session for everyone.</p><div class="row"><button class="btn primary" data-m="close">Stay</button><button class="btn" data-p="leave">Close room</button></div>`,
+          );
+          return;
+        }
+        if (room && !room.host && state && state.phase !== 'end' && room.status === 'live') {
+          deps.dialog(
+            `<h2>Leave this game?</h2><p>The host will take your turns. To reconnect later, reload this tab instead.</p><div class="row"><button class="btn primary" data-m="close">Stay</button><button class="btn" data-p="leave">Leave</button></div>`,
+          );
+          return;
+        }
+      // fall through
+      case 'leave':
         deps.close();
+        resetRoom();
+        connecting = false;
         deps.title();
         return;
       case 'pick': {
@@ -403,12 +658,14 @@ export function partyUI(
         start();
         return;
       case 'target':
+        if (!state || watching(state, room)) return;
         target = Number(b.dataset.zone);
         persist();
         draw();
         return;
       case 'move':
-        if (state) void play(state, b.dataset.move as Move);
+        if (room) room.dispatch({ kind: 'move', move: b.dataset.move as Move, target });
+        else if (state) void play(state, b.dataset.move as Move);
         return;
       case 'menu':
         menu();
@@ -431,5 +688,5 @@ export function partyUI(
   };
   root.addEventListener('click', submit);
   document.getElementById('modal')!.addEventListener('click', submit);
-  return { open };
+  return { open, phones, tryResume, practice: () => deps.dialog(practice(0)) };
 }

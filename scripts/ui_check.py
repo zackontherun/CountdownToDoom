@@ -193,7 +193,8 @@ def main():
 
         # 2. Watch-the-AI demo to the end (instant), invariants every 100 ms
         ctx, page = new_page(browser, 1180, 820, False, 'demo')
-        page.click('[data-t="demo"]')
+        page.click('[data-t="new"]')
+        page.click('[data-s="demo"]')
         page.evaluate("window.__ctd.setSpeed('instant')")
         t0 = time.time()
         bad = []
@@ -235,7 +236,8 @@ def main():
 
         # 3. Normal-speed demo: catch dice tray and a banner in a screenshot
         ctx, page = new_page(browser, 1180, 820, False, 'demo-normal')
-        page.click('[data-t="demo"]')
+        page.click('[data-t="new"]')
+        page.click('[data-s="demo"]')
         got_dice = got_banner = False
         t0 = time.time()
         while time.time() - t0 < 60 and not (got_dice and got_banner):

@@ -1,5 +1,6 @@
 import './styles.css';
 import './cinema.css';
+import './together.css';
 import { art, cinematic, icon, installMusic, musicButton, sparks } from './presentation';
 import { savedParty, partyUI, guide } from './party';
 import { aiChooseAction } from '../core/ai';
@@ -189,14 +190,18 @@ function renderTitle() {
       <h1 class="movie-title" aria-label="Countdown to Doom">
         <span>COUNTDOWN</span><em>TO</em><strong>DOOM</strong>
       </h1>
-      <p class="motto">Break the shield. Beat the clock.</p>
+      <p class="motto">Destroy 2 engines. Beat Doom before midnight.</p>
       <div class="mode-list">
         ${quick?`<button class="resume" data-t="party-continue">${icon('play')} Resume Party · Round ${Math.floor(quick.turn/quick.players.length)+1}</button>`:''}
         ${canContinue ? `<button class="resume" data-t="continue">${icon('play')} Resume Classic · Round ${saved!.round}</button>` : ''}
-        <button data-t="party" class="mode primary">${icon('crew')}<span><strong>Party Mode</strong><small>2–6 players &nbsp;·&nbsp; Quick co-op</small></span>${icon('right')}</button>
-        <button data-t="new" class="mode">${icon('classic')}<span><strong>Classic</strong><small>4–5 heroes &nbsp;·&nbsp; Human or AI Doom</small></span>${icon('right')}</button>
+        <button data-t="phones" class="mode primary">${icon('crew')}<span><strong>Play on your phones</strong><small>2–6 players &nbsp;·&nbsp; Host or join a room</small></span>${icon('right')}</button>
+        <button data-t="party" class="mode">${icon('play')}<span><strong>Share one screen</strong><small>2–6 players &nbsp;·&nbsp; Pass and play</small></span>${icon('right')}</button>
       </div>
-      <div class="title-links"><button data-t="rules">${icon('help')} How to play</button><button data-t="demo">${icon('play')} Classic demo</button></div>
+      <div class="title-links">
+        <button data-t="rules">${icon('help')} How to play</button>
+        <button data-t="practice">${icon('dice')} Try a turn</button>
+        <button data-t="new">${icon('classic')} Classic</button>
+      </div>
     </div>
     <p class="fan-note">${esc(NAMES.fanNote)}</p>`;
 }
@@ -206,6 +211,10 @@ elTitle.addEventListener('click', (e) => {
   if (!b) return;
   sfx('click');
   const t = b.getAttribute('data-t');
+  if (t === 'phones') {
+    show('party');
+    return party.phones();
+  }
   if (t === 'party'||t === 'party-continue'){
     show('party');
     return party.open(t==='party-continue');
@@ -216,11 +225,7 @@ elTitle.addEventListener('click', (e) => {
   } else if (t === 'new') show('setup');
   else if (t === 'rules') openModal(guide+'<button class="btn" data-m="rules">Classic rules →</button>');
   else if (t === 'settings') openSettings();
-  else if (t === 'demo') {
-    const seats = {} as Record<HeroId, Seat>;
-    for (const h of HERO_IDS) seats[h] = 'ai';
-    startNewGame({ heroes: ['cap', 'iron', 'thor', 'hulk', 'widow'], seats, doom: 'ai', difficulty: 'normal' });
-  }
+  else if (t === 'practice') party.practice();
 });
 
 function renderSetup() {
@@ -232,7 +237,9 @@ function renderSetup() {
       <div class="setup-head">
         <button class="btn ghost small" data-s="back">← Back</button>
         <h2>Classic</h2>
+        <button class="btn small" data-s="demo">AI demo</button>
       </div>
+      <p class="muted">One shared screen. Move around Manhattan to destroy two engines and defeat Doom. Doom wins if the clock fills.</p>
       <h3>1 · Pick 4 or 5 heroes <span class="count ${ok ? 'ok' : ''}">${n} picked</span></h3>
       <div class="hero-pick">
         ${HERO_IDS.map((id) => {
@@ -276,6 +283,11 @@ elSetup.addEventListener('click', (e) => {
   const t = b.getAttribute('data-s');
   const st = app.setup;
   if (t === 'back') return show('title');
+  if (t === 'demo') {
+    const seats = {} as Record<HeroId, Seat>;
+    for (const h of HERO_IDS) seats[h] = 'ai';
+    return startNewGame({ heroes: ['cap', 'iron', 'thor', 'hulk', 'widow'], seats, doom: 'ai', difficulty: 'normal' });
+  }
   if (t === 'seat') {
     e.stopPropagation();
     const id = b.getAttribute('data-hero') as HeroId;
@@ -1545,8 +1557,12 @@ const hot = (window as unknown as { claude?: { hot?: Hot } }).claude?.hot;
 hot?.snapshot?.(() => ({ s: app.screen === 'game' && app.s && !isDemo(app.s) && app.s.phase !== 'gameOver' ? app.s : null }));
 function boot(data: { s?: GameState | null } | undefined) {
   if (data && data.s && data.s.version === 1) startFromState(data.s);
+  else if (party.tryResume()) show('party');
   else show('title');
 }
+window.addEventListener('hashchange', () => {
+  if (app.screen === 'title' && party.tryResume()) show('party');
+});
 if (hot?.ready) hot.ready(boot);
 else boot(hot?.data);
 
