@@ -42,7 +42,10 @@ export const musicButton = () =>
   `<button class="music-button" data-music aria-label="${musicLabel}">${icon('music')}<span>${musicLabel}</span></button>`;
 
 export function installMusic() {
-  const audio = document.querySelector<HTMLAudioElement>('#score')!;
+  const boot = window as Window & { ctdScore?: HTMLAudioElement };
+  const audio = boot.ctdScore!;
+  delete boot.ctdScore;
+  document.body.prepend(audio);
   const picker = document.createElement('input');
   picker.type = 'file';
   picker.hidden = true;
@@ -58,9 +61,9 @@ export function installMusic() {
     /* storage is optional */
   }
   let local = '';
-  let failed = false;
+  let failed = !!audio.error;
   let session = 0;
-  audio.volume = 0.6;
+  if (muted) audio.pause();
 
   function refresh() {
     const playing = !!audio.src && !audio.paused && !failed;
@@ -81,6 +84,7 @@ export function installMusic() {
   }
   function setMute(value: boolean) {
     muted = value;
+    audio.autoplay = !muted;
     try {
       localStorage.setItem(key, muted ? 'yes' : 'no');
     } catch {

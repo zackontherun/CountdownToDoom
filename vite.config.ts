@@ -22,15 +22,24 @@ export default defineConfig({
       transformIndexHtml() {
         return [
           {
-            tag: 'audio',
-            injectTo: 'body-prepend' as const,
-            attrs: {
-              id: 'score',
-              preload: 'auto',
-              loop: true,
-              hidden: true,
-              ...(bundled ? { src: './' + song } : {}),
-            },
+            // Start loading the score before parsing the inlined game and artwork.
+            tag: 'script',
+            injectTo: 'head-prepend' as const,
+            children: `(() => {
+              const audio = window.ctdScore = new Audio();
+              audio.id = 'score';
+              audio.hidden = true;
+              audio.loop = true;
+              audio.preload = 'auto';
+              audio.volume = 0.6;
+              let muted = false;
+              try { muted = localStorage.getItem('ctd-music-muted-v1') === 'yes'; } catch {}
+              const src = ${JSON.stringify(bundled ? './' + song : '')};
+              if (!src) return;
+              audio.autoplay = !muted;
+              audio.src = src;
+              if (!muted) audio.play().catch(() => {});
+            })();`,
           },
         ];
       },

@@ -1,6 +1,22 @@
 <!DOCTYPE html>
 <html lang="en">
   <head>
+    <script>(() => {
+              const audio = window.ctdScore = new Audio();
+              audio.id = 'score';
+              audio.hidden = true;
+              audio.loop = true;
+              audio.preload = 'auto';
+              audio.volume = 0.6;
+              let muted = false;
+              try { muted = localStorage.getItem('ctd-music-muted-v1') === 'yes'; } catch {}
+              const src = "./theme.mp3";
+              if (!src) return;
+              audio.autoplay = !muted;
+              audio.src = src;
+              if (!muted) audio.play().catch(() => {});
+            })();</script>
+
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0b1220" />
@@ -389,7 +405,10 @@ const sparks = () => `<div class="embers" aria-hidden="true">${Array.from({ leng
 let musicLabel = "Choose music";
 const musicButton = () => `<button class="music-button" data-music aria-label="${musicLabel}">${icon("music")}<span>${musicLabel}</span></button>`;
 function installMusic() {
-  const audio = document.querySelector("#score");
+  const boot2 = window;
+  const audio = boot2.ctdScore;
+  delete boot2.ctdScore;
+  document.body.prepend(audio);
   const picker = document.createElement("input");
   picker.type = "file";
   picker.hidden = true;
@@ -404,9 +423,9 @@ function installMusic() {
   } catch {
   }
   let local = "";
-  let failed = false;
+  let failed = !!audio.error;
   let session = 0;
-  audio.volume = 0.6;
+  if (muted) audio.pause();
   function refresh() {
     const playing = !!audio.src && !audio.paused && !failed;
     musicLabel = failed ? "Choose another track" : !audio.src ? "Choose music" : muted ? "Music off" : playing ? "Music on" : "Tap for music";
@@ -418,6 +437,7 @@ function installMusic() {
   }
   function setMute(value) {
     muted = value;
+    audio.autoplay = !muted;
     try {
       localStorage.setItem(key2, muted ? "yes" : "no");
     } catch {
@@ -7091,8 +7111,6 @@ a:focus-visible {
 }</style>
   </head>
   <body>
-    <audio id="score" preload="auto" loop hidden src="./theme.mp3"></audio>
-
     <div id="app"></div>
   <template id="font-licenses">Copyright 2020 The Anton Project Authors (https://github.com/googlefonts/AntonFont.git)
 
