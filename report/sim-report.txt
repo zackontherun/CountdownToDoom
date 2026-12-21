@@ -1,0 +1,31 @@
+
+=== 4 heroes: 1000 games ===
+Hero win rate: 51.7%   (Doom 48.3%)
+Rounds: median 6  p10 5  p90 7  mean 5.77
+Field dropped: 99.7% of games, median round 3; first Engine falls median round 2
+Engines destroyed per game: mean 2.21
+Level-ups: L2 3.9/game (median round 3), L3 2.0/game (median round 5); games with an Ultimate Form 96.9%
+KOs per game: mean 0.74  p90 2
+Final clock: median 26 / 27; Doom HP left when Doom wins: median 30.8%
+Clock sources per game: tick 16.2, ko 1.5, capture 4.1, accelerate 3.1
+Civilians: captured 4.1, rescued 3.0 per game
+Doom passes 4.7/game; gambits triggered 3.0/game; actions 111/game
+Orders per game: bots 1.4, deploy 5.1, seize 1.4, strike 2.0, sorcery 1.9, fortify 1.7, accelerate 1.6
+Hero win rate when in the team: CA 51.6%  IM 49.1%  TH 53.9%  HK 47.2%  BW 55.6%  SW 52.9%
+
+=== 5 heroes: 1000 games ===
+Hero win rate: 49.1%   (Doom 50.9%)
+Rounds: median 6  p10 5  p90 7  mean 6.00
+Field dropped: 99.9% of games, median round 3; first Engine falls median round 2
+Engines destroyed per game: mean 2.36
+Level-ups: L2 4.9/game (median round 3), L3 2.3/game (median round 5); games with an Ultimate Form 96.5%
+KOs per game: mean 0.67  p90 2
+Final clock: median 27 / 27; Doom HP left when Doom wins: median 32.4%
+Clock sources per game: tick 16.3, ko 1.3, capture 3.8, accelerate 3.6
+Civilians: captured 3.8, rescued 4.2 per game
+Doom passes 9.5/game; gambits triggered 3.4/game; actions 142/game
+Orders per game: bots 1.1, deploy 5.9, seize 1.4, strike 1.8, sorcery 2.1, fortify 2.2, accelerate 1.9
+Hero win rate when in the team: CA 50.7%  IM 47.5%  TH 48.4%  HK 47.0%  BW 51.0%  SW 50.0%
+
+Errors: 0  Invariant violations: 0  AI illegal-action fallbacks: 0
+Time: 12.0 s

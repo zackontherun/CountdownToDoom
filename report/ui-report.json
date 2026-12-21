@@ -1,0 +1,157 @@
+{
+  "errors": [],
+  "checks": [
+    {
+      "name": "no sideways scroll at 400px (title, setup, game)",
+      "ok": true,
+      "detail": "[True, True, True]"
+    },
+    {
+      "name": "no sideways scroll at 700px (title, setup, game)",
+      "ok": true,
+      "detail": "[True, True, True]"
+    },
+    {
+      "name": "heroes level up during a game",
+      "ok": true,
+      "detail": "[('cap', 3, 8), ('iron', 2, 6), ('thor', 3, 8), ('hulk', 3, 8), ('widow', 2, 5)]"
+    },
+    {
+      "name": "AI demo game finishes",
+      "ok": true,
+      "detail": "winner=doom round=6 27.2s"
+    },
+    {
+      "name": "AI demo keeps invariants",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "results panel shows",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "dice tray appears during play",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "event banners appear during play",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "tablet: human-driven game progresses through every phase",
+      "ok": true,
+      "detail": "['chooseHero', 'doomTurn', 'heroTurn', 'plot', 'setupEngines'] after 69 steps, round 2"
+    },
+    {
+      "name": "save test happens mid-game",
+      "ok": true,
+      "detail": "doomTurn"
+    },
+    {
+      "name": "save: Continue offered after reload",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "save: resumed state matches exactly",
+      "ok": true,
+      "detail": "round 2 clock 13 actions 26"
+    },
+    {
+      "name": "tablet: human-driven game reaches the end",
+      "ok": true,
+      "detail": "winner=doom round=5 actions=79"
+    },
+    {
+      "name": "iphone-heroes-vs-ai-doom: game reaches the end",
+      "ok": true,
+      "detail": "winner=doom round=5 steps=90"
+    },
+    {
+      "name": "iphone-doom-vs-ai-heroes: game reaches the end",
+      "ok": true,
+      "detail": "winner=heroes round=4 steps=88"
+    },
+    {
+      "name": "fuzz game 0: ends cleanly",
+      "ok": true,
+      "detail": "heroes=['cap', 'iron', 'thor', 'hulk'] winner=doom round=4 steps=159"
+    },
+    {
+      "name": "fuzz game 1: ends cleanly",
+      "ok": true,
+      "detail": "heroes=['cap', 'iron', 'thor', 'hulk', 'widow'] winner=doom round=5 steps=215"
+    },
+    {
+      "name": "fuzz game 2: ends cleanly",
+      "ok": true,
+      "detail": "heroes=['cap', 'iron', 'thor', 'hulk'] winner=doom round=5 steps=210"
+    },
+    {
+      "name": "fuzz game 3: ends cleanly",
+      "ok": true,
+      "detail": "heroes=['iron', 'thor', 'hulk', 'widow', 'witch'] winner=doom round=5 steps=249"
+    },
+    {
+      "name": "fuzz game 4: ends cleanly",
+      "ok": true,
+      "detail": "heroes=['cap', 'iron', 'thor', 'hulk'] winner=doom round=5 steps=260"
+    }
+  ],
+  "games": [
+    {
+      "label": "ipad-human",
+      "winner": "doom",
+      "round": 5,
+      "actions": 79
+    },
+    {
+      "label": "iphone-heroes-vs-ai-doom",
+      "winner": "doom",
+      "round": 5,
+      "actions": 84
+    },
+    {
+      "label": "iphone-doom-vs-ai-heroes",
+      "winner": "heroes",
+      "round": 4,
+      "actions": 84
+    },
+    {
+      "label": "fuzz-0",
+      "winner": "doom",
+      "round": 4,
+      "actions": 61
+    },
+    {
+      "label": "fuzz-1",
+      "winner": "doom",
+      "round": 5,
+      "actions": 99
+    },
+    {
+      "label": "fuzz-2",
+      "winner": "doom",
+      "round": 5,
+      "actions": 82
+    },
+    {
+      "label": "fuzz-3",
+      "winner": "doom",
+      "round": 5,
+      "actions": 110
+    },
+    {
+      "label": "fuzz-4",
+      "winner": "doom",
+      "round": 5,
+      "actions": 88
+    }
+  ],
+  "ult_shot": true,
+  "ok": true
+}
