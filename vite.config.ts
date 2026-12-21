@@ -9,12 +9,16 @@ export default defineConfig({
   plugins: [
     viteSingleFile(),
     {
-      name: 'game-soundtrack',
+      name: 'package-soundtrack',
+      apply: 'build',
       buildStart() {
-        if (bundled && !this.meta.watchMode) {
+        if (bundled) {
           this.emitFile({ type: 'asset', fileName: song, source: readFileSync(song) });
         }
       },
+    },
+    {
+      name: 'game-soundtrack',
       transformIndexHtml() {
         return [
           {
