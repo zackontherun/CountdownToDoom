@@ -77,7 +77,6 @@ a:focus-visible {
 .music-button {
   padding: 0 14px;
 }
-.music-button .ico,
 .music-on .music-button,
 .music-button:hover,
 .p-plain:hover,
@@ -1287,108 +1286,6 @@ a:focus-visible {
 .cover-card h2 {
   font-weight: 700;
 }
-.theme-dock {
-  position: fixed;
-  top: 0;
-  right: 0;
-  z-index: 52;
-  width: 350px;
-  background: #050913;
-  padding: 8px;
-  border: var(--frame);
-  border-radius: 0 0 0 10px;
-}
-.sound-head,
-.sound-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 6px;
-  gap: 8px;
-}
-.sound-head b {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sound-head button {
-  background: transparent;
-  border: 0;
-  min-width: 38px;
-  height: 38px;
-}
-.source iframe,
-.source audio {
-  width: 100%;
-  border: 0;
-  display: block;
-}
-.source iframe {
-  height: 202px;
-}
-.sound-foot {
-  min-height: 36px;
-  font-size: 13px;
-}
-.sound-foot a,
-.sound-foot label {
-  color: #ffda90;
-  text-decoration: underline;
-  cursor: pointer;
-  padding: 6px 0;
-  position: relative;
-}
-.sound-foot input {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  width: 100%;
-  cursor: pointer;
-}
-.sound-foot label:focus-within {
-  outline: 1px solid white;
-}
-@media (min-width: 1240px) {
-  .music-on:not(.local-track) #app {
-    width: calc(100% - 350px);
-  }
-  .music-on:not(.local-track) .battlefield .music-button span {
-    display: none;
-  }
-  .music-on:not(.local-track) .title-card {
-    width: min(40%, 440px);
-  }
-  .music-on:not(.local-track) .overlay,
-  .music-on:not(.local-track) .modal,
-  .music-on:not(.local-track) .cover {
-    right: 350px;
-  }
-}
-@media (max-width: 1239px) {
-  .theme-dock {
-    width: min(100%, 460px);
-    margin: auto;
-    position: relative;
-  }
-}
-.music-on.local-track .theme-dock {
-  position: relative;
-  margin: auto;
-  width: min(100%, 440px);
-}
-.music-on #app {
-  height: auto;
-  min-height: 100vh;
-}
-.music-on #screen-game {
-  height: 100dvh;
-}
-@media (max-width: 820px), (max-aspect-ratio: 1/1) {
-  .music-on #screen-game {
-    height: auto;
-  }
-}
-
 /* Keep the turn, targets and all actions together on a shared phone. */
 .p-card input {
   font-size: 16px;

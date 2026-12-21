@@ -36,55 +36,113 @@ export const art = (id: HeroId) => {
 };
 export const sparks = () =>
   `<div class="embers" aria-hidden="true">${Array.from({ length: 26 }, (_, i) => `<i style="left:${(13 * i + 3) % 100}%;animation-duration:${6 + (i % 8)}s;animation-delay:-${(i * 1.378) % 12}s"></i>`).join('')}</div>`;
+// This single audio element outlives all title, Party and Classic screen changes.
+let musicLabel = 'Choose music';
 export const musicButton = () =>
-  `<button class="music-button" data-music aria-label="Avengers theme">${icon('music')}<span>Avengers theme</span></button>`;
+  `<button class="music-button" data-music aria-label="${musicLabel}">${icon('music')}<span>${musicLabel}</span></button>`;
+
 export function installMusic() {
-  const dock = document.createElement('aside');
-  dock.className = 'theme-dock';
-  dock.hidden = true;
-  dock.setAttribute('aria-label', 'Soundtrack player');
-  document.body.prepend(dock);
-  const id = 'XNCQZ0wxphY';
-  let local = '';
-  function close() {
-    dock.hidden = true;
-    dock.replaceChildren();
-    document.body.classList.remove('music-on', 'local-track');
-    if (local) URL.revokeObjectURL(local);
-    local = '';
+  const audio = document.querySelector<HTMLAudioElement>('#score')!;
+  const picker = document.createElement('input');
+  picker.type = 'file';
+  picker.hidden = true;
+  picker.accept = 'audio/*';
+  picker.id = 'music-file';
+  picker.setAttribute('aria-label', 'Choose a soundtrack on this device');
+  document.body.append(picker);
+  const key = 'ctd-music-muted-v1';
+  let muted = false;
+  try {
+    muted = localStorage.getItem(key) === 'yes';
+  } catch {
+    /* storage is optional */
   }
-  function open() {
-    document.body.classList.add('music-on');
-    dock.hidden = false;
-    window.scrollTo(0, 0);
-    dock.innerHTML = `<div class="sound-head"><b>${icon('music')} The Avengers</b>
-      <button aria-label="Stop music and close" data-stop>${icon('exit')}</button></div>
-      <div class="source"><iframe title="The Avengers by Alan Silvestri • MarvelMusicVEVO" src="https://www.youtube-nocookie.com/embed/${id}?playsinline=1&amp;loop=1&amp;playlist=${id}&amp;autoplay=1" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
-      <div class="sound-foot"><a href="https://www.youtube.com/watch?v=${id}" rel="noopener" target="_blank">Open on YouTube ↗</a>
-      <label>Use local audio<input aria-label="Use local audio" type="file" accept="audio/*"></label></div>`;
-    dock.querySelector('[data-stop]')!.addEventListener('click', close);
-    const input = dock.querySelector('input')!;
-    input.onchange = () => {
-      const file = input.files?.[0];
-      if (!file) return;
-      const audio = document.createElement('audio');
-      audio.loop = true;
-      audio.controls = true;
-      if (local) URL.revokeObjectURL(local);
-      local = URL.createObjectURL(file);
-      audio.src = local;
-      dock.querySelector('.source')!.replaceChildren(audio);
-      dock.querySelector('b')!.textContent = file.name;
-      document.body.classList.add('local-track');
-      void audio.play().catch(() => {
-        /* native controls remain available */
-      });
-    };
+  let local = '';
+  let failed = false;
+  let session = 0;
+  audio.volume = 0.6;
+
+  function refresh() {
+    const playing = !!audio.src && !audio.paused && !failed;
+    musicLabel = failed
+      ? 'Choose another track'
+      : !audio.src
+        ? 'Choose music'
+        : muted
+          ? 'Music off'
+          : playing
+            ? 'Music on'
+            : 'Tap for music';
+    document.body.classList.toggle('music-on', playing);
+    document.querySelectorAll<HTMLElement>('[data-music]').forEach((b) => {
+      b.setAttribute('aria-label', musicLabel);
+      b.querySelector('span')!.textContent = musicLabel;
+    });
+  }
+  function setMute(value: boolean) {
+    muted = value;
+    try {
+      localStorage.setItem(key, muted ? 'yes' : 'no');
+    } catch {
+      /* keep the in-memory setting */
+    }
+  }
+  function start() {
+    if (!audio.src || muted || failed || !audio.paused) return;
+    const attempt = ++session;
+    // Call play synchronously inside a gesture on browsers that restrict audible autoplay.
+    const result = audio.play();
+    result?.catch((error) => {
+      if (attempt !== session) return;
+      if (error.name === 'NotSupportedError') failed = true;
+      refresh();
+    });
+  }
+  audio.addEventListener('playing', refresh);
+  audio.addEventListener('pause', refresh);
+  audio.addEventListener('error', () => {
+    failed = true;
+    refresh();
+  });
+  picker.onchange = () => {
+    const file = picker.files?.[0];
+    if (!file) return;
+    picker.value = '';
+    if (local) URL.revokeObjectURL(local);
+    local = URL.createObjectURL(file);
+    session++;
+    failed = false;
+    audio.src = local;
+    setMute(false);
+    start();
+    refresh();
+  };
+  function gesture(e: Event) {
+    if ((e.target as Element)?.closest?.('[data-music], [data-track], #music-file')) return;
+    start();
+  }
+  for (const event of ['pointerdown', 'touchend', 'click', 'keydown']) {
+    document.addEventListener(event, gesture, { capture: true, passive: true });
   }
   document.addEventListener('click', (e) => {
-    if ((e.target as Element).closest('[data-music]')) dock.hidden ? open() : close();
+    const t = e.target as Element;
+    if (t.closest('[data-track]')) return picker.click();
+    if (!t.closest('[data-music]')) return;
+    if (!audio.src || failed) return picker.click();
+    if (audio.paused) {
+      setMute(false);
+      start();
+    } else {
+      session++;
+      setMute(true);
+      audio.pause();
+    }
+    refresh();
   });
+  refresh();
+  start();
 }
+
 export async function cinematic(
   host: HTMLElement,
   theme: string,

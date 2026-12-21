@@ -14,35 +14,35 @@ PARTY = "JSON.parse(localStorage.getItem('ctd-party-v1'))"
 
 
 def check_music(page):
-    # Avoid outside network access. Verify the intended track, opt-in flow, persistence and local playback.
-    requests = []
-    page.on("request", lambda r: requests.append(r.url) if r.url.startswith("https:") else None)
-    page.route("https://www.youtube-nocookie.com/**", lambda route: route.fulfill(body="Player"))
+    # A single, native player must survive every screen transition.
     assert page.locator("iframe").count() == 0
-    page.click("[data-t=rules]")
-    page.click(".modal-x")
-    assert not requests
-    page.click("#screen-title [data-music]")
-    page.wait_for_selector(".source iframe")
-    assert "XNCQZ0wxphY" in page.get_attribute(".source iframe", "src")
-    assert page.get_attribute(".sound-foot a", "href").endswith("XNCQZ0wxphY")
-    page.click("[data-t=party]")
-    assert page.is_visible(".source iframe")
-    page.click("[data-stop]")
-    assert not page.locator("iframe").count()
-    page.click(".p-head [data-music]")
+    assert page.locator("audio").count() == 1
+    assert page.evaluate("document.querySelector('#score').loop")
+    if (ROOT / "dist" / "theme.mp3").exists():
+        assert page.get_attribute("#score", "src") == "./theme.mp3"
+        page.click("[data-t=rules]")
+        page.wait_for_function("document.querySelector('#score').currentTime > 0")
+        page.click(".modal-x")
+    else:
+        assert page.get_attribute("#score", "src") is None
     audio = io.BytesIO()
     with wave.open(audio, "wb") as w:
         w.setparams((1, 2, 8000, 0, "NONE", "NONE"))
         w.writeframes(bytes(16000))
-    page.set_input_files(".sound-foot input", {"name": "test.wav", "mimeType": "audio/wav", "buffer": audio.getvalue()})
-    page.wait_for_function("document.querySelector('audio')?.currentTime > 0")
-    assert page.evaluate("document.querySelector('audio').loop")
-    assert not page.locator("iframe").count()
-    page.click("[data-stop]")
+    page.click("[data-t=settings]")
+    with page.expect_file_chooser() as event:
+        page.click("[data-track]")
+    event.value.set_files({"name": "test.wav", "mimeType": "audio/wav", "buffer": audio.getvalue()})
+    page.wait_for_function("document.querySelector('#score').currentTime > 0")
+    page.click(".modal-x")
+    page.click("[data-t=party]")
+    assert not page.evaluate("document.querySelector('#score').paused")
+    page.click(".p-head [data-music]")
     page.click("[data-p=home]")
-    assert not page.locator("audio").count()
-    print("PASS music opt-in, embedded track selection, local audio loop, stop")
+    assert page.evaluate("document.querySelector('#score').paused")
+    page.click("#screen-title [data-music]")
+    page.wait_for_function("!document.querySelector('#score').paused")
+    print("PASS native soundtrack, local file, continuous playback, mute and resume")
 
 
 def play(browser, n, width, height):

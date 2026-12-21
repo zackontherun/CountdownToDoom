@@ -6,7 +6,7 @@
 
 **Classic** keeps the full Manhattan map, four or five heroes, secret Gambits and a human or computer opponent. Any seat can be automated. The Classic demo leaves your game intact.
 
-Games save separately in this browser. Opening the optional Avengers theme loads a YouTube player for Marvel Music’s recording. Press play if your browser requires a tap. The soundtrack needs internet access. The offline game includes its artwork, fonts and sound effects. You can also select a local audio file, which stays on the device.
+Games save separately in this browser. Music plays through one native audio element across every screen. A packaged track starts on page load when the browser permits it, or on the first tap or key press. The music switch remembers mute separately from sound effects. Under Settings, choose a file to play a local track for this session. It stays on the device.
 
 Unofficial fan-made game for private play. Not affiliated with or endorsed by Marvel.
 
@@ -22,9 +22,9 @@ npm run sim                 # Classic balance
 npm run sim:party -- 1000   # Party balance by group size and strategy
 ```
 
-The development entry is `dev.html`. The build creates a self-contained game at `dist/index.html` and copies it to `index.html`. Publish tested changes and the matching root HTML to `main`. GitHub Actions checks the build and deploys it to the existing Pages site.
+The development entry is `dev.html`. To include a shared soundtrack, place `theme.mp3` at the repository root before building. The build copies the audio into `dist/` and loads it from beside the HTML. Without that file, the music control opens the device picker. The build creates the game at `dist/index.html` and copies it to `index.html`. Publish tested changes and the matching root HTML to `main`. GitHub Actions checks the build and deploys it to the existing Pages site.
 
-Browser checks use Python Playwright after a build. Run `python3 scripts/party_check.py` for Party or `python3 scripts/ui_check.py` for Classic. Set `CHROME_PATH` for a custom Chromium executable. The Party check substitutes a local page for the YouTube frame. It checks the selected track, controls and local playback. Availability of the actual recording depends on YouTube and the device.
+Browser checks use Python Playwright after a build. Run `python3 scripts/party_check.py` for Party or `python3 scripts/ui_check.py` for Classic. Set `CHROME_PATH` for a custom Chromium executable. The Party check exercises native audio playback, screen transitions, mute and resume.
 
 ## Code
 

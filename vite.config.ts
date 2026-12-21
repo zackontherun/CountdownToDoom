@@ -1,10 +1,37 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 
-// dev.html is the development entry. `npm run build` makes dist/index.html (one self-contained file)
-// and copies it to ./index.html, so the repo root itself is the playable game for GitHub Pages.
+// Keep music separate so audio can start loading without waiting for every byte of the MP3.
+const song = 'theme.mp3';
+const bundled = existsSync(song);
 export default defineConfig({
-  plugins: [viteSingleFile()],
+  plugins: [
+    viteSingleFile(),
+    {
+      name: 'game-soundtrack',
+      buildStart() {
+        if (bundled && !this.meta.watchMode) {
+          this.emitFile({ type: 'asset', fileName: song, source: readFileSync(song) });
+        }
+      },
+      transformIndexHtml() {
+        return [
+          {
+            tag: 'audio',
+            injectTo: 'body-prepend' as const,
+            attrs: {
+              id: 'score',
+              preload: 'auto',
+              loop: true,
+              hidden: true,
+              ...(bundled ? { src: './' + song } : {}),
+            },
+          },
+        ];
+      },
+    },
+  ],
   server: { open: '/dev.html' },
   build: {
     target: 'es2020',

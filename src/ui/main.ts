@@ -1412,7 +1412,6 @@ function closeModal() {
 elModal.addEventListener('click', (e) => {
   const t = e.target as Element;
   if (t === elModal) return closeModal();
-  if(t.closest('[data-music]')) return closeModal();
   const b = t.closest('[data-m]');
   if (!b) return;
   const m = b.getAttribute('data-m');
@@ -1466,7 +1465,8 @@ function openSettings() {
     <div class="set-row"><span>Animation speed</span><span class="seg">${(['normal', 'fast', 'instant'] as Speed[]).map((v) => `<button class="seg-b ${st.speed === v ? 'on' : ''}" data-m="speed" data-v="${v}">${v[0].toUpperCase() + v.slice(1)}</button>`).join('')}</span></div>
     <div class="set-row"><span>Reduce motion</span><button class="btn small" data-m="motion">${st.reduceMotion ? 'On' : 'Off'}</button></div>
     <div class="set-row"><span>Music</span>${musicButton()}</div>
-    <p class="hint">Saves stay on this device. The optional theme streams from YouTube. Local audio stays on this device.</p>`);
+    <div class="set-row"><span>Custom soundtrack</span><button class="btn small" data-track>Choose file</button></div>
+    <p class="hint">A custom track loops for this session and stays on this device. Music and sound effects have separate controls.</p>`);
 }
 
 function openHeroCard(id: HeroId) {
