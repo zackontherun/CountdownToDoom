@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node scripts/finish-build.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "sim": "tsx scripts/sim.ts"

@@ -10,8 +10,8 @@ Unofficial fan-made game for private play. Not affiliated with or endorsed by Ma
 
 ```bash
 npm install
-npm run dev        # play locally with hot reload
-npm run build      # dist/index.html: one self-contained file, works offline
+npm run dev        # play locally with hot reload (opens /dev.html)
+npm run build      # dist/index.html + ./index.html: one self-contained file, works offline (commit ./index.html)
 npm test           # 23 rules tests, including 300 full bot games
 npm run sim        # balance report: 600 bot games each for 4 and 5 heroes (add games=1000)
 python3 scripts/ui_check.py   # browser checks on dist/index.html (needs Playwright + Chrome)
