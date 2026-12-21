@@ -1,3 +1,4 @@
+import { focus, rehearsal, suggest, type Action } from '../core/guidance';
 import { replay } from '../core/table';
 import { Phones, invite, newTicket, restoreTicket, joinCode, validCode } from './phones';
 import { connectView, roomView, mission } from './room-view';
@@ -42,43 +43,80 @@ export function savedParty(): Party | null {
     return null;
   }
 }
-export const guide = `<div class="rules quick-rules"><h2>Win as a team</h2>
+export const guide = `<div class="rules quick-rules"><h2>One team against Doom</h2>
   ${mission}
-  <button data-p="practice" class="gold">${icon('play')} Try a practice turn</button>
-  <h3>Take two moves, then switch players</h3>
-  <p>We select a weak engine for you. Tap a different one to change targets. <b>Attack</b> rolls the dice. Each star deals one damage before armour.</p>
-  <p><b>Power hit</b> is a stronger attack. <b>Team up</b> stops Doom’s extra effect and adds two dice to your friend’s next roll. Each recharges when the shield breaks.</p>
-  <p>Take as long as you like. Doom moves the clock at least one minute closer to midnight after each turn. At zero he wins. When his shield breaks, vote to take time back or hit him together.</p></div>`;
-function practice(step: number) {
-  const lines = [
-    [
-      'Break the shield',
-      'Your friends destroyed one engine. The next one has 3 health. Tap Power hit to roll.',
-      'Power hit',
-    ],
-    [
-      'Shield down',
-      'You rolled 3 stars and dealt 3 damage. The second engine is gone. Now the whole team votes. Choose a team strike to hit Doom.',
-      'Team strike',
-    ],
-    [
-      'Finish Doom',
-      'The team hit left Doom with 2 health. The vote was free, so you still have one move. Tap Attack.',
-      'Attack',
-    ],
-    [
-      'You won together',
-      'Two stars took Doom to zero. In a full game, after your two moves Doom takes time off the clock and your friend goes next. Win before time runs out.',
-      'Got it',
-    ],
-  ][step];
+  <button data-p="practice" class="gold">${icon('play')} Learn in 5 taps</button>
+  <h3>On your turn</h3>
+  <p>The gold engine is your target. Tap another engine to switch. <b>The gold button suggests a move.</b> You can also pick either move below it.</p>
+  <p><b>Attack</b> rolls dice. Each star takes one health off the target. Armour blocks stars first.</p>
+  <p><b>Power hit</b> rolls more dice and uses your hero’s special ability.</p>
+  <p><b>Team up</b> blocks Doom’s extra effect and gives the next player two extra dice. It deals no damage.</p>
+  <p>Take your time. Only finishing a turn costs time. Power hit and Team up each work once before the shield breaks and once after.</p>
+  <h3>On a friend’s turn</h3>
+  <p>Call out a plan. On your own phone you can also tap an engine to suggest it. The active player decides.</p>
+  <p>When the shield breaks, everyone votes to hit Doom or add time. Voting uses no moves.</p></div>`;
+
+function progress(s: Party) {
+  const done = down(s);
+  const stages = ['1st engine', '2nd engine', 'Doom'];
+  return `<div class="pathway" aria-label="${done} of 2 engines destroyed. ${done === 2 ? 'Shield down' : 'Doom is shielded'}">
+    ${stages
+      .map((title, i) => {
+        const complete = i < done || s.winner === 'heroes';
+        return `<span class="${complete ? 'done' : i === done ? 'now' : ''}">${icon(complete ? 'yes' : i === 2 && done < 2 ? 'shield' : 'bolt')}${title}</span>`;
+      })
+      .join('<i></i>')}
+  </div>`;
+}
+
+// A miniature version of the real board. Only the next lesson is actionable.
+// Recompute each small example on demand so there is no parallel save state.
+function practice(step: number, choice: 'salvo' | 'rewind' = 'salvo') {
+  const s = rehearsal(step, choice),
+    hero = currentPlayer(s);
+  const next = `data-p="practice" data-step="${step + 1}"`;
+  const attack = (move: 'power' | 'strike') =>
+    `<button class="gold" ${next} data-choice="${choice}">${icon(move === 'power' ? 'bolt' : 'dice')}${move === 'power' ? 'Power hit' : 'Attack'} · ${diceCount(s, move === 'power')} dice</button>`;
+  const sample = step === 1 ? rehearsal(0) : null;
+  const roll = sample ? playParty(sample, 'power', focus(sample)).find((b) => b.kind === 'dice') : null;
+  const titles = [
+    'Break Doom’s shield',
+    'Give your friend a boost',
+    'Iron Man takes over',
+    'Shield down. Team vote!',
+    'Finish Doom',
+    'You won together',
+  ];
+  const captions = [
+    'Destroy any 2 engines, then beat Doom before midnight. Roll to hit the gold target.',
+    '5 stars = 5 damage. One engine down! Use your second move to save a minute and give Iron Man 2 extra dice.',
+    'After two moves, pass the turn. You saved 1 minute, so the clock went from 11 to 10. Hit the next engine.',
+    '8 damage! Both engines are down. Your powers recharge. Everyone gets a vote and it costs no moves.',
+    `${choice === 'salvo' ? 'The team dealt ' + salvo(s) + ' damage.' : 'The team gained a minute.'} Iron Man still has a move. Get Doom to zero to win.`,
+    'In a full game, keep hitting the same engine until it breaks. Destroy two, then defeat Doom before midnight.',
+  ];
+  const options =
+    step === 1
+      ? `<button class="gold" ${next}>${icon('shield')}Team up</button>`
+      : step === 3
+        ? `<div class="trial-vote"><button class="btn" ${next} data-choice="salvo">Team strike <small>−${salvo(s)} health</small></button>
+    <button class="btn" ${next} data-choice="rewind">More time <small>+${rewind(s)} min</small></button></div>`
+        : step === 5
+          ? `<button class="gold" data-m="close">${icon('yes')}Got it</button>`
+          : attack(step === 4 ? 'strike' : 'power');
   return `<section class="practice">
-    <div class="p-over">Practice · ${step < 3 ? 'Step ' + (step + 1) + ' of 3' : 'Complete'}</div>
-    <h2>${lines[0]}</h2>
-    ${step === 0 ? reactor(9) : `<div class="trial-dial">${step === 3 ? icon('yes') : 'DOOM'}<strong>${[0, 7, 2, 0][step]}</strong></div>`}
-    <b>${['Engine · 3 health', 'Doom · 7 health', 'Doom · 2 health', 'Doom defeated'][step]}</b>
-    <p>${lines[1]}</p>
-    <button class="gold" ${step === 3 ? 'data-m="close"' : `data-p="practice" data-step="${step + 1}"`}>${icon(step === 0 || step === 1 ? 'bolt' : step === 2 ? 'dice' : 'yes')}${lines[2]}</button>
+    <div class="p-over">${step === 5 ? 'Practice complete' : 'Practice · ' + (step + 1) + ' of 5'}</div>
+    ${progress(s)}
+    <h2>${titles[step]}</h2>
+    ${
+      step < 3
+        ? `<div class="trial-sites">${s.engines.map((e, i) => `<div class="${e.hp ? (focus(s) === i ? 'selected' : '') : 'down'}">${reactor(i + 10)}<strong>${LOCATIONS[e.loc].name}</strong><span>${e.hp ? e.hp + ' health' : 'Destroyed'}</span></div>`).join('')}</div>`
+        : `<div class="trial-dial">DOOM<strong>${s.boss}</strong>${s.boss ? 'health' : 'defeated'}</div>`
+    }
+    ${step < 5 ? `<div class="trial-actor">${avatar(hero.id)}<b>${name(hero)}</b> · ${s.ap} move${s.ap === 1 ? '' : 's'} left</div>` : ''}
+    ${roll ? `<div class="sample-roll" aria-hidden="true">${roll.dice.map((v) => `<i>${'✸'.repeat(v)}</i>`).join('')}</div>` : ''}
+    <p role="status">${captions[step]}</p>
+    ${options}
   </section>`;
 }
 const avatar = (id: HeroId) => `<i class="portrait power-tile" aria-hidden="true" style="${art(id)}"></i>`;
@@ -97,9 +135,10 @@ const head = (s?: Party) => `<header class="p-head">
 function setup(players: Seat[]) {
   const n = players.length;
   return `<div class="party-page roster-page">${head()}
-    <div class="roster-inner"><div class="p-over">2–6 friends &nbsp; / &nbsp; One screen</div>
-    <h1>Choose your team</h1>
-    <p>One hero per person. Take two moves each, then pass the screen.</p>
+    <div class="roster-inner"><h1>Choose your team</h1>
+    <div class="headcount" role="group" aria-label="Players on one screen"><b>Players</b>
+    ${[2, 3, 4, 5, 6].map((count) => `<button data-p="size" data-size="${count}" aria-pressed="${count === n}">${count}</button>`).join('')}</div>
+    <p>One hero each. Tap to change heroes. Names are optional.</p>
     <div class="roster">${HERO_IDS.map((id) => {
       const d = HEROES[id],
         seat = players.find((p) => p.id === id);
@@ -111,12 +150,12 @@ function setup(players: Seat[]) {
         </button>
         ${
           seat
-            ? `<input type="text" autocomplete="off" maxlength="16" data-seat="${id}" aria-label="Player name for ${d.name}" value="${safe(seat.name)}" placeholder="Player ${players.indexOf(seat) + 1}">`
+            ? `<input type="text" autocomplete="off" maxlength="16" data-seat="${id}" aria-label="Player name for ${d.name}" value="${safe(seat.name)}" placeholder="Player ${players.indexOf(seat) + 1} name">`
             : `<button class="add-seat" data-p="pick" data-id="${id}">Add to team</button>`
         }
         </article>`;
     }).join('')}</div>
-    <div class="launch"><div><b>${n} selected</b><span>${n < 2 ? 'Choose at least two heroes' : 'Break the shield, then defeat Doom.'}</span></div>
+    <div class="launch"><div><b>${n} selected</b><span>${n < 2 ? 'Choose at least two heroes' : 'Two moves each, then pass the screen.'}</span></div>
       <button class="gold" data-p="start" ${n < 2 ? 'disabled' : ''}>Start game ${icon('right')}</button>
     </div></div></div>`;
 }
@@ -137,23 +176,32 @@ function reactor(i: number) {
       <ellipse cx="75" cy="127" rx="57" ry="13"/>
     </g></svg>`;
 }
-function city(s: Party, target: number, wait: boolean) {
-  if (s.phase === 'final')
-    return `<div class="boss-board ${s.boss <= Math.ceil(s.maxBoss / 4) ? 'finisher' : ''}" data-zone="-1">
-    <div class="boss-dial"><div class="dial-art"></div><span>DOOM</span><strong>${s.boss}</strong><span>health left</span></div>
-    ${bar(s.boss, s.maxBoss)}<span class="p-over">${s.boss <= 6 ? 'Finish him now' : 'Shield gone · Powers restored'}</span></div>`;
+function city(s: Party, target: number, wait: boolean, room?: Phones) {
+  if (s.phase === 'final') {
+    const critical = s.boss <= Math.ceil(s.maxBoss / 4);
+    return `<div class="boss-board ${critical ? 'finisher' : ''}" data-zone="-1">
+      <div class="boss-dial" style="--health:${(100 * s.boss) / s.maxBoss}%">
+        <div class="dial-art"></div><i class="life-ring"></i>
+        <span>DOOM</span><strong>${s.boss}</strong><span>health left</span></div>
+      ${bar(s.boss, s.maxBoss)}
+      <span class="p-over">${critical ? 'Final push · Give it everything' : 'Shield down'}</span>
+    </div>`;
+  }
   return `<div class="sites-row">${s.engines
-    .map(
-      (
-        e,
-        i,
-      ) => `<button class="p-engine ${target === i ? 'selected' : ''}" data-p="target" data-zone="${i}" ${wait ? 'aria-disabled="true" tabindex="-1"' : ''} ${e.hp ? '' : 'disabled'} aria-pressed="${i === target}">
-    <span class="site-number">${!e.hp ? 'Offline' : target === i ? 'Target' : `Engine ${i + 1}`}</span>
-    ${reactor(i)}<strong>${LOCATIONS[e.loc].name}</strong>
+    .map((e, i) => {
+      const picks = room?.table.seats.filter((p) => p.online && p.mark === i) || [];
+      const mine = room?.table.seats[room.me].mark === i;
+      const damaged = e.hp > 0 && e.hp <= e.max / 3;
+      return `<button class="p-engine ${target === i ? 'selected' : ''} ${damaged ? 'damaged' : ''}" data-p="target" data-zone="${i}" ${e.hp ? '' : 'disabled'} aria-pressed="${wait ? mine : i === target}">
+    <span class="site-number">${!e.hp ? 'Down' : target === i ? 'Target' : wait ? (mine ? 'Undo pick' : 'Suggest') : 'Tap to aim'}</span>
+    ${reactor(i)}
+    ${picks.length ? `<span class="marks" aria-label="${picks.map(name).join(', ')} suggest this target">${picks.map((m) => avatar(m.id)).join('')}</span>` : ''}
+    <strong>${LOCATIONS[e.loc].name}</strong>
     <span class="p-health">${e.hp ? `${e.hp} health` : 'Destroyed'}</span>
-    ${bar(e.hp, e.max)}<span class="perk">${e.hp ? rewards[e.reward] : icon('yes')}</span>
-  </button>`,
-    )
+    ${bar(e.hp, e.max)}
+    <span class="perk">${!e.hp ? icon('yes') : mine ? 'Your pick' : e.reward === 'short' ? 'Easiest to break' : e.reward === 'time' ? '+2 min if broken' : '+4 dice if broken'}</span>
+  </button>`;
+    })
     .join('')}</div>`;
 }
 function watching(s: Party, room?: Phones) {
@@ -164,75 +212,149 @@ function commands(s: Party, target: number, room?: Phones) {
   const p = currentPlayer(s),
     d = HEROES[p.id],
     next = nextPlayer(s);
-  const fin = s.phase === 'final',
-    special = powerInfo(p.id, fin);
+  const fin = s.phase === 'final';
   const place = fin ? 'Doom' : LOCATIONS[s.engines[target].loc].name;
-  const life = fin ? s.boss : s.engines[target].hp;
-  const remaining = s.limit - s.clock;
+  const remaining = s.limit - s.clock,
+    cost = ticks(s);
   const canHelp = canPlay(s, 'assist', target);
-  const cover =
-    canHelp &&
-    ticks(s) > 1 &&
-    remaining > 1 &&
-    (remaining <= ticks(s) || (s.ap === 1 && !(fin && life <= 4)));
-  const best = cover ? 'assist' : p.ready && (fin || life > 2) ? 'power' : 'strike';
+  const best = suggest(s, target);
   const wait = watching(s, room);
-  const myCall = room?.table.seats[room.me]?.call;
+  const me = room?.table.seats[room.me];
   const calls = room?.table.seats.filter((x) => x.online && x.call) || [];
   const hits = calls.filter((x) => x.call === 'hit').length;
-  const count = calls.length
-    ? `<strong class="chants">Team · Attack ${hits}${canHelp ? ' / Team up ' + (calls.length - hits) : ''}</strong>`
-    : '';
+  const opinions =
+    calls.length === 1
+      ? `${name(calls[0])} suggests ${hits ? 'an attack' : 'Team up'}.`
+      : calls.length
+        ? `Attack · ${hits}  /  Team up · ${calls.length - hits}`
+        : '';
   const active = room && room.me !== s.turn % s.players.length;
-  const suggestion =
+  const labels = { power: 'Power hit', strike: 'Attack', assist: 'Team up' };
+  const help = cost > 1 ? `Save ${cost - 1} min` : s.plan === 'armor' ? 'Block armour' : 'Stop dice loss';
+  const extra = {
+    cap: `+2 dice for ${name(next)}`,
+    iron: 'Biggest roll',
+    thor: '+2 hits',
+    hulk: 'Doubles hit for 3',
+    widow: 'Reroll blanks',
+    witch: s.clock ? '+1 min' : 'Time already full',
+  }[p.id];
+  const description = {
+    strike: `Roll ${diceCount(s, false)} dice`,
+    power: p.ready ? `${diceCount(s, true)} dice · ${extra}` : fin ? 'Already used' : 'Recharges vs Doom',
+    assist: canHelp
+      ? `${help} · +2 dice for ${name(next)}`
+      : s.countered
+        ? 'Doom blocked'
+        : fin
+          ? 'Already used'
+          : 'Recharges vs Doom',
+  };
+  const urgent = remaining <= cost && s.ap === 1;
+  const suggested =
     best === 'assist'
-      ? `Tap Team up to buy time and give ${name(next)} 2 extra dice.`
-      : `Use ${best === 'power' ? 'Power hit' : 'Attack'} on ${place}. ${remaining <= ticks(s) ? 'Last chance this turn!' : 'Each star deals 1 damage.'}`;
+      ? urgent
+        ? 'Team up to keep the clock above zero.'
+        : `Ask ${name(next)} if they want 2 extra dice.`
+      : s.turn === 0 && s.ap === 2
+        ? 'Tap Power hit. Each star deals 1 damage.'
+        : s.armor
+          ? `Doom blocks the first ${s.armor} hit${s.armor === 1 ? '' : 's'}.`
+          : urgent
+            ? 'Last move before midnight. Make it count!'
+            : fin
+              ? p.ready
+                ? 'Your power is back. Use it on Doom.'
+                : 'Bring Doom’s health to zero.'
+              : s.engines[target].hp <= 4
+                ? 'Try to finish this engine.'
+                : 'Keep hitting the gold target.';
   const advice = wait
-    ? `${name(p)} has the controls. ${next.id === room!.table.seats[room!.me].id ? 'You’re next.' : 'Suggest a move.'}`
-    : suggestion;
-  const action = (a: Move, label: string, detail: string, symbol: 'dice' | 'bolt' | 'shield') =>
-    `<button class="${a === best ? 'best' : ''}" data-p="move" data-move="${a}" ${canPlay(s, a, target) ? '' : 'disabled'}>${icon(symbol)}<span><b>${label}</b><small>${detail}</small></span></button>`;
-  const call = (id: string, label: string) =>
-    `<button data-p="call" data-call="${id}" aria-pressed="${id === myCall}">${icon(id === myCall ? 'yes' : id === 'hit' ? 'bolt' : 'shield')}<b>${label}</b></button>`;
-  const benefit =
-    ticks(s) > 1 ? `Save ${ticks(s) - 1} min` : s.plan === 'armor' ? 'Stop armour' : 'Stop drain';
-  return `<div class="command" style="${art(p.id)}"><div class="command-top">
-    ${avatar(p.id)}<div class="active-player"><small>${wait ? 'Playing now' : active ? 'Offline · Play for' : 'Your turn'}${p.name ? ' · ' + d.name : ''}</small>
-    <strong>${name(p)}</strong></div><div class="actions-left">${s.ap} move${s.ap === 1 ? '' : 's'} left</div>
+    ? `${next.id === me!.id ? 'You’re next. ' : ''}${fin ? 'Suggest a move.' : me?.mark !== undefined ? 'Your pick is marked. Tap again to undo.' : 'Tap an engine to suggest a target.'}`
+    : suggested;
+  const action = (a: Action) => {
+    const ready = canPlay(s, a, target);
+    const chosen = a === best;
+    const symbol = a === 'power' ? 'bolt' : a === 'strike' ? 'dice' : 'shield';
+    return `<button class="${chosen ? 'best' : ''}" data-p="move" data-move="${a}" ${ready ? '' : 'disabled'}>
+      ${icon(symbol)}<span><b>${labels[a]}${chosen && a !== 'assist' ? `<i> · ${place}</i>` : ''}</b><small>${description[a]}</small></span>${chosen ? icon('right') : ''}
+    </button>`;
+  };
+  const call = (id: 'hit' | 'help', label: string) =>
+    `<button data-p="call" data-call="${id}" aria-pressed="${id === me?.call}">${icon(id === me?.call ? 'yes' : id === 'hit' ? 'bolt' : 'shield')}<span><b>${label}</b><small>${id === 'hit' ? `Hit ${place}` : description.assist}</small></span></button>`;
+  const order: Action[] = ['strike', 'power', 'assist'];
+  return `<div class="command" style="${art(p.id)}">
+    <div class="command-top">
+    ${avatar(p.id)}<div class="active-player"><small>${wait ? 'Playing now' : active ? 'Offline · Play for' : room ? 'Your turn' : s.ap === 2 && s.turn ? 'Pass to' : 'Your turn'}${p.name ? ' · ' + d.name : ''}</small>
+    <strong>${name(p)}</strong></div>
+    <div class="actions-left">${s.ap} move${s.ap === 1 ? '' : 's'} left</div>
     <button class="p-plain" data-p="log" aria-label="Recent moves">${icon('log')}</button></div>
-    <div class="tip" aria-live="polite">${advice} ${count}</div>
+    <div class="tip" aria-live="polite">${advice} ${opinions ? `<strong class="chants">${opinions}</strong>` : ''}</div>
     ${
       wait
         ? `<div class="commands calls">${call('hit', 'Suggest attack')}${canHelp ? call('help', 'Suggest team up') : ''}</div>`
-        : `<div class="commands">
-      ${action('strike', 'Attack', `Roll ${diceCount(s, false)} dice`, 'dice')}
-      ${action('power', 'Power hit', p.ready ? `${diceCount(s, true)} dice · ${special.detail}` : fin ? 'Used' : 'Back in the final battle', 'bolt')}
-      ${action('assist', 'Team up', canHelp ? `${benefit} · +2 dice for ${name(next)}` : s.countered ? 'Blocked' : fin ? 'Used' : 'Back in the final battle', 'shield')}
-    </div>`
-    }</div>`;
+        : `<div class="commands moves">${action(best)}${order
+            .filter((a) => a !== best)
+            .map(action)
+            .join('')}</div>`
+    }
+  </div>`;
 }
 function vote(s: Party, room?: Phones) {
   const members = room?.table.seats || [];
   const voted = members.filter((p) => p.vote);
   const mine = members[room?.me ?? -1]?.vote;
-  const votes = (a: string) => (room ? `<b>${voted.filter((p) => p.vote === a).length} votes</b>` : '');
-  const pending = s.ap === 0 && s.clock + ticks(s) >= s.limit;
+  const cost = s.ap === 0 ? ticks(s) : 0;
+  const time = s.limit - s.clock - cost;
   const message = !rewind(s)
-    ? 'You already have all your time. Choose Team strike.'
-    : pending
-      ? s.clock - rewind(s) + ticks(s) < s.limit
-        ? 'Vote for more time or Doom wins this turn.'
-        : 'Doom will reach midnight after the vote.'
-      : 'Who wants more time? Who wants to hit Doom now?';
-  return `<div class="arena-vote"><div class="p-over">Shield down &nbsp; / &nbsp; Team vote</div>
-    <h1>Hit hard or buy time?</h1><p>${safe(s.last)}</p><p>${message} ${room ? 'Vote on your phone.' : 'Show hands and tap the winning choice.'} ${name(currentPlayer(s))} breaks a tie.</p>
+    ? 'You have all your time. Choose Team strike.'
+    : time <= 0
+      ? time + rewind(s) > 0
+        ? 'Choose More time to survive this turn.'
+        : 'Midnight will strike after this vote.'
+      : 'Compare Doom’s health and the time you’ll have left.';
+  const choices = [
+    {
+      move: 'salvo',
+      title: 'Team strike',
+      symbol: 'bolt',
+      benefit: `Hit for ${salvo(s)}`,
+      boss: s.boss - salvo(s),
+      left: time,
+    },
+    {
+      move: 'rewind',
+      title: 'More time',
+      symbol: 'time',
+      benefit: `+${rewind(s)} min`,
+      boss: s.boss,
+      left: time + rewind(s),
+    },
+  ] as const;
+  return `<div class="arena-vote">
+    <div class="p-over">Shield down &nbsp; / &nbsp; Free team vote</div>
+    <h1>Hit Doom or buy time?</h1>
+    <p>${message}</p>
     <div class="vote-choices">
-      <button data-p="move" data-move="salvo" aria-pressed="${mine === 'salvo'}">${icon('bolt')}<strong>Team strike</strong><span>Deal ${salvo(s)} damage to Doom</span>${votes('salvo')}</button>
-      <button data-p="move" data-move="rewind" aria-pressed="${mine === 'rewind'}" ${rewind(s) ? '' : 'disabled'}>${icon('time')}<strong>More time</strong><span>Get ${rewind(s)} min back</span>${votes('rewind')}</button>
+      ${choices
+        .map(
+          (
+            o,
+          ) => `<button data-p="move" data-move="${o.move}" aria-pressed="${mine === o.move}" ${o.move === 'rewind' && !rewind(s) ? 'disabled' : ''}>
+        ${icon(mine === o.move ? 'yes' : o.symbol)}<strong>${o.title}</strong><b>${o.benefit}</b>
+        <span>Doom · ${o.boss} health</span><span class="${o.left <= 0 ? 'fatal' : ''}">${o.left <= 0 ? 'Midnight · Lose' : o.left + ' min left'}</span>
+      </button>`,
+        )
+        .join('')}
     </div>
-    ${room ? `<p role="status">${mine ? 'Vote sent · ' : ''}${voted.length} of ${members.length} voted</p>` : ''}
-    ${s.ap === 0 ? `<p>After the vote, you lose ${ticks(s)} min.</p>` : ''}
+    ${cost ? `<small>Time shown after this turn (−${cost} min).</small>` : ''}
+    ${
+      room
+        ? `<div class="voters">${members.map((p) => `<span class="${p.vote ? 'voted' : ''}" aria-label="${name(p)} ${p.vote ? 'voted' : 'waiting'}">${avatar(p.id)}${p.vote ? icon('yes') : ''}</span>`).join('')}</div>
+      <strong role="status">${mine ? 'Vote in · ' : ''}${voted.length} of ${members.length} voted</strong>`
+        : ''
+    }
+    <p>${room ? (mine ? 'You can change your vote until the last player votes.' : 'Vote on your phone. The team’s choice is revealed together.') : 'Point left or right on three. Tap the majority’s choice.'} ${name(currentPlayer(s))} breaks a tie.</p>
     ${room?.host && mine ? '<button class="btn" data-p="count">Finish vote now</button>' : ''}
     </div>`;
 }
@@ -284,12 +406,41 @@ function results(s: Party, room?: Phones) {
 function credits(s: Party) {
   const guest = name(currentPlayer(s));
   const occasion = new Date().getMonth() === 11 ? 'Christmas dinner' : 'dinner';
+  const friend = name(nextPlayer(s));
+  const options = [
+    [
+      'One extra guest',
+      `Halfway through ${occasion}, a portal opens. <strong>${guest}</strong> steps through.`,
+      `${guest} is already at the table.`,
+      'One question to tell them apart. What do you ask?',
+    ],
+    [
+      'The other group chat',
+      `<strong>${friend}</strong> gets a message from a second version of the group chat.`,
+      `“Whatever you do, don’t let ${guest} open the last present.”`,
+      `${guest}, you’ve got ten seconds. What’s in that box?`,
+    ],
+    [
+      'A very strange receipt',
+      `A dinner bill lands in front of <strong>${guest}</strong>. It’s dated tomorrow.`,
+      `The last item reads “One Manhattan, slightly damaged.” ${friend} has already left.`,
+      `${friend}, what’s your excuse?`,
+    ],
+    [
+      'The wrong timeline',
+      `The lights flicker. Everyone remembers ${occasion} except <strong>${guest}</strong>.`,
+      `In their universe, ${friend} cooked the whole meal.`,
+      `What dish gives away the fake timeline?`,
+    ],
+  ];
+  const [title, opening, twist, question] =
+    options[(s.turn + s.players.length + currentPlayer(s).damage) % options.length];
   return `<div class="post-scene">
-    <div class="p-over">Incoming transmission &nbsp; / &nbsp; Earth 02</div>
-    <h2>One extra guest</h2>
-    <p>Halfway through ${occasion}, a portal opens. <strong>${guest}</strong> steps through.</p>
-    <p>${guest} is already at the table.</p>
-    <p class="post-question">You get one question to spot the impostor. What do you ask?</p>
+    <div class="p-over">Road to Secret Wars &nbsp; / &nbsp; Earth 02</div>
+    <h2>${title}</h2>
+    <p>${opening}</p>
+    <p>${twist}</p>
+    <p class="post-question">${question}</p>
     <button class="gold" data-m="close">Back to results</button>
   </div>`;
 }
@@ -304,12 +455,16 @@ function board(s: Party, target: number, room?: Phones) {
         : s.phase === 'end'
           ? results(s, room)
           : `<div class="arena">
-      <div class="objective"><div class="p-over">${final ? 'Shield down · Final battle' : `Doom’s shield &nbsp; / &nbsp; ${down(s)} of 2 destroyed`}</div>
-      <h1>${final ? 'Defeat Doom' : down(s) ? 'Destroy one more engine' : 'Destroy any two engines'}</h1>
-      <p>${final ? 'Bring his health to zero before time runs out.' : 'Break his shield, then defeat Doom before time runs out.'}</p></div>
-      ${city(s, target, wait)}
-      <div class="intel"><span>After this turn</span><b>−${ticks(s)} min${!s.countered && s.plan === 'armor' ? ' · Doom blocks 3 hits' : !s.countered && s.plan === 'drain' ? ' · Next roll loses 2 dice' : ''}</b>
-      ${s.armor ? `<em>${s.armor} hits blocked first</em>` : ''}</div>
+      <div class="objective">
+        ${progress(s)}
+        <h1>${final ? 'Defeat Doom' : down(s) ? 'Destroy one more engine' : 'Destroy any 2 engines'}</h1>
+        <p>${final ? 'Get his health to zero before midnight.' : down(s) ? 'One more and the whole team can hit Doom.' : 'Break his shield so you can hit Doom.'}</p>
+      </div>
+      ${city(s, target, wait, room)}
+      <div class="intel">
+        <div role="status" class="recap">${s.recap ? safe(s.recap) : wait ? 'Your teammate controls the gold target.' : 'Gold marks your target. Tap another to switch.'}</div>
+        <div class="turn-cost">${icon('time')} ${s.ap === 2 ? 'After two moves' : 'After this move'} <b>−${ticks(s)} min${!s.countered && s.plan === 'armor' ? ' · 3 armour' : !s.countered && s.plan === 'drain' ? ' · −2 dice' : ''}</b></div>
+      </div>
       ${commands(s, target, room)}
       <div class="turn-order">${s.players
         .map((_, i) => {
@@ -395,19 +550,10 @@ export function partyUI(
     revision = table.steps.length;
     seed = table.seed;
     if (!next) return draw();
-    if (!previous || changed) {
-      if (
-        !previous ||
-        next.turn !== previous.turn ||
-        next.phase !== previous.phase ||
-        !next.engines[target]?.hp
-      )
-        resetTarget();
-      if (next.phase === 'engines' && last && next.engines[last.target]?.hp) target = last.target;
-      if (!previous || previous.phase === 'end') {
-        deps.close();
-        window.scrollTo(0, 0);
-      }
+    target = focus(next, table.aim ?? last?.target);
+    if ((!previous || changed) && (!previous || previous.phase === 'end')) {
+      deps.close();
+      window.scrollTo(0, 0);
     }
     if (single) {
       const actor = currentPlayer(previous);
@@ -419,18 +565,16 @@ export function partyUI(
           if (previous.engines[Number(el.dataset.zone)].hp)
             el.querySelector('.site-number')!.textContent = aimed
               ? 'Target'
-              : 'Engine ' + (1 + Number(el.dataset.zone));
+              : watching(previous, room)
+                ? 'Suggest'
+                : 'Tap to aim';
         });
       }
       void animate(next, actor, final, playParty(previous, last.move, last.target));
     } else draw();
   }
   function resetTarget() {
-    if (!state) return;
-    target =
-      state.phase === 'engines'
-        ? state.engines.reduce((i, e, k, a) => (e.hp && (!a[i].hp || e.hp < a[i].hp) ? k : i), 0)
-        : -1;
+    if (state) target = focus(state);
   }
   function persist() {
     if (room) return;
@@ -496,7 +640,14 @@ export function partyUI(
             const blast = e.amount > 0 && hp === 0;
             const duration = speed === 'fast' ? (blast ? 530 : 310) : blast ? 1000 : 590;
             if (!deps.reduce()) {
-              fire(node, HEROES[actor.id].color, duration, blast, final);
+              fire(
+                node,
+                HEROES[actor.id].color,
+                duration,
+                blast,
+                final,
+                final && blast ? s.players.map((p) => HEROES[p.id].color) : [],
+              );
               await new Promise((r) => setTimeout(r, duration * 0.24));
             }
             const label = document.createElement('span');
@@ -504,23 +655,33 @@ export function partyUI(
             label.textContent = e.amount ? `−${e.amount}` : 'Miss';
             node.append(label);
             node.classList.add('impact');
-            sfx(e.amount ? 'hit' : 'click');
+            sfx(blast ? 'boom' : e.amount ? 'hit' : 'click');
             const value = node.querySelector('.p-health, .boss-dial strong');
             if (value) value.textContent = final ? String(hp) : hp ? hp + ' health' : 'Destroyed';
             const meter = node.querySelector<HTMLElement>('.meter i');
             if (meter) meter.style.width = (100 * hp) / (final ? s.maxBoss : s.engines[e.target].max) + '%';
+            if (final)
+              node
+                .querySelector<HTMLElement>('.boss-dial')
+                ?.style.setProperty('--health', `${(100 * hp) / s.maxBoss}%`);
             if (blast && !deps.reduce()) node.classList.add('shattered');
             await new Promise((r) => setTimeout(r, duration * 0.76));
           }
         } else {
           const special = e.theme === 'power';
+          const tally = e.theme === 'rally' ? room?.table.result : undefined;
+          const verdict = tally
+            ? `${tally[0] === tally[1] ? 'Tie broken' : s.vote === 'salvo' ? 'Team strike' : 'More time'} · ${Math.max(...tally)}–${Math.min(...tally)}. `
+            : '';
+          const assembled = e.theme === 'rally' || e.theme === 'win' ? s.players.map((p) => p.id) : undefined;
           await cinematic(
             deps.banner,
             special && final ? 'ultimate' : e.theme,
             e.title,
-            e.sub,
+            verdict + e.sub,
             speed,
             special ? actor.id : undefined,
+            assembled,
           );
         }
       }
@@ -558,7 +719,12 @@ export function partyUI(
     sfx('click');
     switch (b.dataset.p) {
       case 'practice':
-        deps.dialog(practice(Number(b.dataset.step || '0')));
+        deps.dialog(
+          practice(Number(b.dataset.step || '0'), b.dataset.choice === 'rewind' ? 'rewind' : 'salvo'),
+        );
+        document
+          .querySelector<HTMLButtonElement>('.practice .gold, .trial-vote button')
+          ?.focus({ preventScroll: true });
         return;
       case 'host':
       case 'join': {
@@ -632,6 +798,16 @@ export function partyUI(
         connecting = false;
         deps.title();
         return;
+      case 'size': {
+        const count = Number(b.dataset.size);
+        if (squad.length > count) squad = squad.slice(0, count);
+        for (const id of HERO_IDS) {
+          if (squad.length >= count) break;
+          if (!squad.some((p) => p.id === id)) squad.push({ id, name: '' });
+        }
+        draw();
+        return;
+      }
       case 'pick': {
         if (squad.some((p) => p.id === id)) squad = squad.filter((p) => p.id !== id);
         else squad.push({ id, name: '' });
@@ -658,7 +834,8 @@ export function partyUI(
         start();
         return;
       case 'target':
-        if (!state || watching(state, room)) return;
+        if (!state) return;
+        if (room) return room.dispatch({ kind: 'aim', target: Number(b.dataset.zone) });
         target = Number(b.dataset.zone);
         persist();
         draw();

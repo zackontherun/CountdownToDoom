@@ -1,0 +1,670 @@
+/* Party setup and the same three objectives in practice and live play. */
+.title-links [data-t='practice'] {
+  font-weight: 750;
+}
+.headcount,
+.pathway,
+.trial-actor,
+.turn-cost,
+.voters {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.headcount {
+  margin: 10px 0;
+}
+.headcount b {
+  font: 700 18px var(--label);
+  text-transform: uppercase;
+  margin-right: 8px;
+}
+.headcount button {
+  color: var(--ice);
+  font: 700 20px var(--label);
+  background: #091728de;
+  border: var(--frame);
+  border-radius: 6px;
+  width: clamp(40px, 11vw, 52px);
+  height: 44px;
+}
+.headcount button[aria-pressed='true'] {
+  color: #18130b;
+  background: var(--alloy);
+}
+.roster-inner > p {
+  margin: 5px auto 12px;
+  text-wrap: balance;
+}
+.pathway {
+  font: 700 clamp(13px, 1.5vw, 17px)/1 var(--label);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin: 0 auto 9px;
+  white-space: nowrap;
+  color: #c1cbd9;
+}
+.pathway span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.pathway .ico {
+  width: 1.04em;
+  height: 1.04em;
+  stroke-width: 2.6;
+}
+.pathway .now {
+  color: var(--gold);
+  text-shadow: 0 0 10px #ffc45250;
+}
+.pathway .done {
+  color: var(--mint);
+}
+.pathway i {
+  width: clamp(15px, 5vw, 40px);
+  height: 1px;
+  background: #9caebe80;
+}
+.pathway .done + i {
+  background: var(--mint);
+}
+.objective {
+  width: 100%;
+}
+.objective p {
+  max-width: 100%;
+  font-weight: 500;
+}
+.modal-card:has(.practice) {
+  background:
+    linear-gradient(#050c17f7, #08162bc7 48%, #050e1cf9 75%),
+    var(--city) center/cover;
+  border: var(--frame);
+  width: min(480px, 100%);
+  padding: 18px;
+}
+.practice {
+  padding: 10px 0 2px;
+  gap: 15px;
+}
+.practice .pathway {
+  margin: 5px 0 0;
+}
+.practice h2 {
+  font: 400 clamp(24px, 6vw, 32px)/1.18 var(--poster);
+  text-transform: uppercase;
+  color: #fff7e9;
+}
+.practice p {
+  font-size: 15px;
+  line-height: 1.4;
+  color: #dce8f3;
+}
+.trial-sites,
+.trial-vote {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 100%;
+  gap: 7px;
+}
+.trial-sites > div {
+  border: var(--frame);
+  border-radius: 7px;
+  padding: 9px 3px;
+  background: #071728de;
+  display: grid;
+  justify-items: center;
+  align-content: end;
+  gap: 4px;
+}
+.trial-sites .reactor {
+  height: 84px;
+}
+.trial-sites strong,
+.trial-sites span {
+  font: 700 clamp(14px, 4.2vw, 18px)/1.15 var(--label);
+  text-wrap: balance;
+}
+.trial-sites strong {
+  display: grid;
+  align-items: center;
+  min-height: 2.3em;
+  text-transform: uppercase;
+}
+.trial-sites .selected {
+  box-shadow:
+    0 0 0 2px var(--gold),
+    inset 0 0 18px #f5bc4426;
+}
+.trial-sites .selected :is(.reactor, span) {
+  color: var(--gold);
+}
+.trial-sites .down {
+  opacity: 0.6;
+  filter: grayscale(1);
+}
+.trial-actor {
+  font-size: 14px;
+}
+.trial-actor .portrait,
+.voters .portrait {
+  background-image: var(--photo);
+  background-size: var(--crop) auto;
+  background-position: 50% var(--face-y);
+  inline-size: 36px;
+}
+.trial-vote {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.trial-vote .btn {
+  padding: 12px 4px;
+  font-size: 16px;
+  color: var(--gold);
+  white-space: normal;
+}
+.trial-vote small {
+  display: block;
+  color: white;
+  margin-top: 3px;
+}
+.practice .gold {
+  width: 100%;
+  justify-content: center;
+  min-height: 53px;
+  font-size: 21px;
+}
+.trial-dial {
+  height: 136px;
+  width: 136px;
+  color: #ffd9c8;
+}
+.trial-dial strong {
+  color: white;
+}
+/* The large suggested move always names its target. Alternatives stay playable. */
+.battlefield .intel {
+  width: 100%;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  padding: 0 4px;
+}
+.recap {
+  font-weight: 550;
+  font-size: clamp(13px, 1.3vw, 16px);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.turn-cost {
+  font-weight: 500;
+  color: #c8dced;
+  font-size: 14px;
+}
+.turn-cost b,
+.turn-cost .ico {
+  color: var(--gold);
+}
+.turn-cost .ico {
+  height: 14px;
+  width: 14px;
+}
+.danger .turn-cost b,
+.danger .turn-cost .ico {
+  color: #ff9589;
+}
+.battlefield .commands.moves {
+  grid-template-columns: 1.2fr 1fr 1fr;
+  align-items: stretch;
+  gap: 8px;
+}
+.commands.moves button {
+  justify-content: flex-start;
+  text-align: left;
+  padding: 11px 14px;
+  gap: 10px;
+}
+.commands.moves .best .ico:last-child {
+  margin-left: auto;
+}
+.commands.moves button b {
+  font-size: clamp(19px, 1.7vw, 23px);
+}
+.commands.moves .best i {
+  font-style: normal;
+}
+.commands.moves button small {
+  font-size: 14px;
+  margin-top: 4px;
+}
+.commands.moves button:disabled {
+  opacity: 0.6;
+}
+.command .tip {
+  font-weight: 500;
+  line-height: 1.28;
+}
+.battlefield .command-top .active-player small {
+  color: var(--mint);
+}
+.battlefield .command .actions-left {
+  max-width: none;
+  white-space: nowrap;
+}
+.marks {
+  position: absolute;
+  left: 5%;
+  top: 25%;
+  height: auto;
+  display: grid;
+  grid-template-columns: repeat(2, 20px);
+  gap: 1px;
+}
+.marks .portrait {
+  inline-size: 22px;
+  box-shadow: 0 1px 3px #01040d;
+  border: 1px solid #fff;
+}
+.calls button small {
+  font-size: 13px;
+}
+.p-engine.damaged .reactor {
+  color: #ff8257;
+}
+.p-engine.damaged .meter > i {
+  background: #ff8863;
+}
+.p-engine.damaged .p-health {
+  color: #ffac7a;
+}
+.p-engine.damaged .fuel {
+  animation-duration: 0.88s;
+}
+.arena-vote h1 {
+  font-size: clamp(31px, 8vw, 62px);
+  text-wrap: balance;
+}
+.arena-vote p {
+  text-wrap: balance;
+  max-width: 460px;
+  margin: 14px auto;
+}
+.arena-vote > small {
+  display: block;
+  margin-top: 10px;
+  color: #cbd9e8;
+}
+.arena-vote .vote-choices button {
+  gap: 5px;
+}
+.vote-choices button > b {
+  font: 700 24px var(--label);
+  color: var(--gold);
+  margin-bottom: 6px;
+}
+.vote-choices button[aria-pressed='true'] > b {
+  color: inherit;
+}
+.vote-choices .fatal {
+  color: #ffab9c;
+  font-weight: 700;
+}
+.vote-choices button[aria-pressed='true'] .fatal {
+  color: #701d17;
+}
+.voters {
+  margin: 18px 0 10px;
+  gap: 12px;
+}
+.voters > span {
+  position: relative;
+  opacity: 0.52;
+}
+.voters .voted {
+  opacity: 1;
+}
+.voters .ico {
+  position: absolute;
+  border-radius: 50%;
+  background: var(--mint);
+  color: #062621;
+  width: 17px;
+  height: 17px;
+  stroke-width: 3;
+  right: -4px;
+  bottom: 0;
+}
+.voters + strong {
+  color: var(--mint);
+}
+.life-ring {
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  background: conic-gradient(#ffe6aa 0, #ff744d var(--health), #371723 var(--health));
+  mask-image: radial-gradient(circle, transparent 66.5%, #000 67%);
+}
+.boss-dial .dial-art {
+  border-color: transparent;
+}
+@media (max-width: 900px), (max-height: 530px) {
+  .battlefield .commands.moves {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .commands.moves button {
+    flex-direction: row;
+    justify-content: center;
+    text-align: center;
+    padding: 7px 5px;
+    gap: 6px;
+    min-height: 54px;
+  }
+  .commands.moves button:not(.best) .ico {
+    display: none;
+  }
+  .commands.moves button.best {
+    grid-column: 1/-1;
+    grid-row: 1;
+    justify-content: flex-start;
+    text-align: left;
+    padding: 9px 14px;
+    gap: 11px;
+  }
+  .commands.moves button b {
+    font-size: 17px;
+  }
+  .commands.moves .best b {
+    font-size: clamp(18px, 5vw, 23px);
+  }
+  .commands.moves button small {
+    font-size: 12px;
+    margin-top: 3px;
+    line-height: 1.15;
+  }
+  .commands.moves .best small {
+    font-size: 13px;
+  }
+  .moves .best .ico {
+    height: 23px;
+    width: 23px;
+  }
+  .turn-cost {
+    font-size: 12px;
+  }
+  .battlefield .objective h1 {
+    font-size: clamp(24px, 7.3vw, 35px);
+  }
+  .battlefield .objective {
+    padding-top: 6px;
+  }
+  .battlefield .arena {
+    gap: 8px;
+  }
+  .battlefield .command {
+    padding: 10px;
+  }
+  .battlefield .command .tip {
+    margin: 7px auto 9px;
+    font-size: 14px;
+  }
+}
+@media (max-width: 680px) {
+  .headcount b {
+    font-size: 16px;
+    margin: 0;
+  }
+  .roster-inner {
+    padding-top: 8px;
+  }
+  .roster-inner > p {
+    margin: 3px auto 9px;
+    font-size: 13px;
+  }
+  .headcount {
+    margin: 6px auto;
+  }
+  .battlefield .arena .p-engine .reactor {
+    height: clamp(60px, 11dvh, 103px);
+  }
+  .pathway {
+    font-size: 14px;
+    letter-spacing: 0.015em;
+  }
+  .objective p {
+    font-size: 14px;
+    line-height: 1.25;
+  }
+  .arena .p-engine {
+    gap: 3px;
+    padding: 8px 4px;
+  }
+  .arena .perk {
+    margin-top: 3px;
+  }
+  .battlefield {
+    padding-bottom: max(7px, env(safe-area-inset-bottom));
+  }
+  .arena .p-engine .meter {
+    width: 94%;
+  }
+  .arena .turn-order > span {
+    font-size: 12px;
+  }
+  .arena-vote p {
+    font-size: 15px;
+    line-height: 1.35;
+  }
+  .vote-choices button strong {
+    font-size: 18px;
+  }
+  .vote-choices span {
+    font-size: 13px;
+  }
+}
+@media (max-width: 365px), (max-height: 735px) {
+  .headcount {
+    gap: 4px;
+  }
+  .headcount b {
+    margin-right: 3px;
+  }
+  .battlefield .arena {
+    gap: 5px;
+  }
+  .battlefield .arena .p-engine .reactor {
+    height: clamp(36px, 7.7dvh, 56px);
+  }
+  .battlefield .objective h1 {
+    margin: 4px auto;
+  }
+  .objective p {
+    margin: 2px auto;
+    font-size: 13px;
+  }
+  .pathway {
+    font-size: 13px;
+    gap: 4px;
+    margin-bottom: 3px;
+  }
+  .battlefield .command {
+    padding: 7px;
+  }
+  .battlefield .command .tip {
+    font-size: 13px;
+    margin: 4px auto 6px;
+  }
+  .battlefield .commands.moves button {
+    min-height: 48px;
+    padding: 6px 4px;
+  }
+  .battlefield .commands.moves button.best {
+    padding-inline: 10px;
+  }
+  .battlefield .intel {
+    gap: 2px;
+  }
+  .recap {
+    font-size: 12px;
+  }
+  .modal-card:has(.practice) {
+    padding: 15px 10px;
+  }
+  .practice {
+    gap: 9px;
+  }
+  .practice p {
+    font-size: 14px;
+  }
+  .trial-sites .reactor {
+    height: 55px;
+  }
+  .trial-actor {
+    font-size: 13px;
+  }
+  .practice .p-over {
+    font-size: 12px;
+  }
+}
+@media (max-height: 530px) and (min-width: 700px) {
+  .battlefield .objective h1 {
+    font-size: 22px;
+  }
+  .battlefield .arena .p-engine .reactor {
+    height: 44px;
+  }
+  .battlefield .arena .tip {
+    font-size: 13px;
+    margin: 6px auto;
+  }
+  .arena .commands.moves .best b {
+    font-size: 17px;
+  }
+  .battlefield .command .active-player strong {
+    font-size: 21px;
+  }
+  .command .actions-left {
+    font-size: 16px;
+  }
+  .battlefield .intel {
+    padding: 2px;
+  }
+}
+
+.sample-roll {
+  display: flex;
+  gap: 5px;
+  justify-content: center;
+}
+.sample-roll i {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: #fff6ea;
+  color: #a02030;
+  font: 800 14px system-ui;
+  letter-spacing: -0.12em;
+  box-shadow: inset 0 -3px #0003;
+}
+.sample-roll i:empty {
+  opacity: 0.45;
+}
+.cut.assembled {
+  flex-direction: column;
+  gap: 2vh;
+}
+.squad-panels {
+  display: flex;
+  gap: clamp(3px, 0.55vw, 8px);
+  height: min(34dvh, calc(161vw / var(--count)));
+  width: min(88vw, 1060px, calc(var(--count) * 31dvh));
+  isolation: isolate;
+  filter: drop-shadow(0 12px 32px #000d);
+  transform: skew(-7deg);
+}
+.squad-panels i {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  border-top: 3px solid var(--hc);
+  border-bottom: 3px solid var(--hc);
+  background: #050a13;
+}
+.squad-panels i:before {
+  content: '';
+  position: absolute;
+  inset: 0 -9%;
+  transform: skew(7deg);
+  background:
+    linear-gradient(transparent 66%, #000613c9),
+    var(--photo) center var(--face-y) / var(--crop) auto no-repeat;
+}
+.squad-panels i:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: 0 -50px 44px -44px var(--hc) inset;
+}
+.cut.assembled .cut-text {
+  padding: 0 12px;
+  z-index: 2;
+}
+.cut.assembled .cut-title {
+  font-size: clamp(36px, min(9vw, 10vh), 88px);
+}
+.cut.assembled .cut-sub {
+  max-width: 620px;
+  text-wrap: balance;
+}
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.reduce-motion) .squad-panels i {
+    animation: assemble-in 0.35s var(--delay) ease-out backwards;
+  }
+  body:not(.reduce-motion) .sample-roll i {
+    animation: roll-in 0.25s ease-out both;
+  }
+}
+@keyframes assemble-in {
+  from {
+    opacity: 0;
+    clip-path: inset(0 0 95% 0);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0);
+  }
+}
+@keyframes roll-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) rotate(20deg);
+  }
+}
+@media (min-width: 901px) and (max-height: 820px) {
+  .battlefield.engines .p-engine .reactor {
+    height: clamp(65px, 13dvh, 107px);
+  }
+  .battlefield .command {
+    padding: 10px 15px 13px;
+  }
+  .roster-page .headcount {
+    margin: 4px 0;
+  }
+  .roster-page .roster-inner > p {
+    margin: 3px 0 8px;
+  }
+  .roster-page .roster-pick {
+    min-height: 125px;
+  }
+}
+@media (max-width: 365px) {
+  .sample-roll i {
+    width: 27px;
+    height: 27px;
+    font-size: 12px;
+  }
+}

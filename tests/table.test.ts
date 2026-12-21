@@ -54,6 +54,27 @@ describe('Party on phones', () => {
     expect(replay(t)).toEqual(replay(recovered));
     expect(act(recovered, 0, { ...hit, move: 'strike' })).toBe(false);
   });
+  it('distinguishes a teammate suggestion from a live change of target', () => {
+    const t = room(3);
+    act(t, 0, start);
+    const before = replay(t);
+    expect(act(t, 0, { kind: 'aim', target: 1 })).toBe(true);
+    expect(act(t, 1, { kind: 'aim', target: 2 })).toBe(true);
+    expect(t.aim).toBe(1);
+    expect(t.seats[1].mark).toBe(2);
+    expect(act(t, 1, { kind: 'aim', target: 2 })).toBe(true);
+    expect(t.seats[1].mark).toBeUndefined();
+    expect(act(t, 2, { kind: 'aim', target: -1 })).toBe(false);
+    expect(act(t, 0, { kind: 'aim', target: 3 })).toBe(false);
+    expect(validTable({ ...t, aim: 1.5 })).toBe(false);
+    expect(act(t, 1, { kind: 'aim', target: 0 })).toBe(true);
+    expect(replay(t)).toEqual(before);
+    expect(act(t, 0, { ...hit, target: 1 })).toBe(true);
+    expect(t.aim).toBeUndefined();
+    expect(t.seats[1].mark).toBeUndefined();
+    expect(t.steps).toHaveLength(1);
+    expect(applyIntent(t, 1, { kind: 'aim', target: 0 }, t.seed, 0)).toBe(false);
+  });
   it('rejects bogus seats and malformed histories', () => {
     expect(validTable(room())).toBe(true);
     expect(validTable({ ...room(), steps: [hit] })).toBe(false);
@@ -78,6 +99,7 @@ describe('Party on phones', () => {
         }
         expect(replay(t)!.vote).toBe(n % 2 || current < n / 2 ? 'salvo' : 'rewind');
         expect(t.steps.length).toBe(old + 1);
+        expect(t.result).toEqual([Math.ceil(n / 2), Math.floor(n / 2)]);
         didVote = true;
       } else {
         const target = game.phase === 'final' ? -1 : game.engines.findIndex((e) => e.hp > 0);
@@ -91,5 +113,6 @@ describe('Party on phones', () => {
     expect(replay(JSON.parse(JSON.stringify(t)))).toEqual(replay(t));
     expect(act(t, 0, { kind: 'start', seed: 2 })).toBe(true);
     expect(t.steps).toEqual([]);
+    expect(t.result).toBeUndefined();
   });
 });

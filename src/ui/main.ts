@@ -1,6 +1,7 @@
 import './styles.css';
 import './cinema.css';
 import './together.css';
+import './guidance.css';
 import { art, cinematic, icon, installMusic, musicButton, sparks } from './presentation';
 import { savedParty, partyUI, guide } from './party';
 import { aiChooseAction } from '../core/ai';
@@ -194,12 +195,12 @@ function renderTitle() {
       <div class="mode-list">
         ${quick?`<button class="resume" data-t="party-continue">${icon('play')} Resume Party · Round ${Math.floor(quick.turn/quick.players.length)+1}</button>`:''}
         ${canContinue ? `<button class="resume" data-t="continue">${icon('play')} Resume Classic · Round ${saved!.round}</button>` : ''}
-        <button data-t="phones" class="mode primary">${icon('crew')}<span><strong>Play on your phones</strong><small>2–6 players &nbsp;·&nbsp; Host or join a room</small></span>${icon('right')}</button>
+        <button data-t="phones" class="mode primary">${icon('crew')}<span><strong>Play on your phones</strong><small>2–6 players &nbsp;·&nbsp; QR or code</small></span>${icon('right')}</button>
         <button data-t="party" class="mode">${icon('play')}<span><strong>Share one screen</strong><small>2–6 players &nbsp;·&nbsp; Pass and play</small></span>${icon('right')}</button>
       </div>
       <div class="title-links">
-        <button data-t="rules">${icon('help')} How to play</button>
-        <button data-t="practice">${icon('dice')} Try a turn</button>
+        <button data-t="practice">${icon('dice')} Learn in 5 taps</button>
+        <button data-t="rules">${icon('help')} Rules</button>
         <button data-t="new">${icon('classic')} Classic</button>
       </div>
     </div>

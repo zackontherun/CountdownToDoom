@@ -39,6 +39,8 @@ export interface Party {
   armor: number;
   log: string[];
   last: string;
+  // Short, persistent feedback after the animation has faded.
+  recap?: string;
   vote: 'salvo' | 'rewind' | null;
 }
 export type Beat =
@@ -185,6 +187,7 @@ export function playParty(s: Party, a: Move, target: number): Beat[] {
       a === 'salvo'
         ? `Team strike dealt ${amount} damage.`
         : `The team won back ${amount} minute${amount === 1 ? '' : 's'}.`;
+    s.recap = s.last;
     record(s.last);
     scene('rally', 'Assemble!', s.last + ' All ultimate powers ready.');
     // Breaking the shield on the second action postpones the counter until after the vote.
@@ -196,6 +199,7 @@ export function playParty(s: Party, a: Move, target: number): Beat[] {
     s.passDice += 2;
     s.ap--;
     s.last = `${who} blocked ${plans[s.plan].name}. ${playerName(nextPlayer(s))} gets +2 dice.`;
+    s.recap = `${who} blocked Doom. ${playerName(nextPlayer(s))} gets +2 dice.`;
     record(s.last);
     scene('team', 'Team up', s.last);
   } else {
@@ -245,6 +249,11 @@ export function playParty(s: Party, a: Move, target: number): Beat[] {
     beats.push({ kind: 'impact', target, amount });
     const place = fin ? 'Doom' : LOCATIONS[t.loc].name;
     s.last = `${who} dealt ${amount} damage to ${place}.`;
+    s.recap = amount
+      ? `${who} hit ${place} for ${amount}. ${fin ? s.boss : t.hp} health left.`
+      : stopped
+        ? `Doom blocked ${who}’s attack.`
+        : `${who} missed. No damage.`;
     record(s.last);
     if (fin && !s.boss) {
       end(true);
@@ -256,6 +265,7 @@ export function playParty(s: Party, a: Move, target: number): Beat[] {
       if (t.reward === 'charge') s.bonus += 4;
       const reward = t.reward === 'short' ? '' : ` · ${rewards[t.reward]}`;
       s.last = `${who} destroyed the ${place} engine${reward}.`;
+      s.recap = s.last;
       record(s.last);
       if (down(s) === 2) {
         s.phase = 'vote';

@@ -1,5 +1,6 @@
 // npm run sim:party -- [games per row]
-import { createParty, playParty, currentPlayer, round, ticks, type Party } from '../src/core/party';
+import { createParty, playParty, currentPlayer, round } from '../src/core/party';
+import { suggest } from '../src/core/guidance';
 import { HERO_IDS } from '../src/core/data';
 import { randInt, seedRng, shuffleInPlace } from '../src/core/rng';
 
@@ -18,7 +19,7 @@ for (const n of [2, 3, 4, 5, 6]) {
       const squad = shuffleInPlace(rng, [...HERO_IDS])
         .slice(0, n)
         .map((id) => ({ id, name: '' }));
-      const s: Party = createParty(squad, seed);
+      const s = createParty(squad, seed);
       let votes = 0;
       for (let j = 0; s.phase !== 'end' && j < 300; j++) {
         const t = s.engines
@@ -30,7 +31,7 @@ for (const n of [2, 3, 4, 5, 6]) {
           !s.countered &&
           currentPlayer(s).link &&
           s.ap === 1 &&
-          (policy === 'cover' || (policy === 'suggested' ? ticks(s) > 1 : policy === 'mixed' && roll < 4));
+          (policy === 'cover' || (policy === 'mixed' && roll < 4));
         const choice =
           s.phase === 'vote'
             ? (votes++, roll > 4 || !s.clock ? 'salvo' : 'rewind')
@@ -41,7 +42,7 @@ for (const n of [2, 3, 4, 5, 6]) {
                 : 'strike';
         const target =
           s.phase === 'final' ? -1 : t[policy === 'mixed' && roll < 2 ? randInt(rng, t.length) : 0]?.i;
-        playParty(s, choice, target);
+        playParty(s, policy === 'suggested' && s.phase !== 'vote' ? suggest(s, target) : choice, target);
       }
       if (!s.winner) throw Error('Game stuck');
       wins += +(s.winner === 'heroes');

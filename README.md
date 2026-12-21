@@ -2,11 +2,13 @@
 
 [Play Countdown to Doom](https://zackontherun.github.io/CountdownToDoom/)
 
-**Party Mode** is for 2–6 friends on one team. Start with **Try a turn**. Destroy any two engines to bring down Doom’s shield, then reduce his health to zero before midnight. The clock advances after each turn, so you have time to talk. Everyone gets two moves per turn. Power hit and Team up each recharge when the shield breaks.
+**Party Mode** is for 2–6 friends on one team. Choose **Learn in 5 taps** to play a short practice round without changing a saved game. Destroy any two engines to bring down Doom’s shield, then reduce his health to zero before midnight. The clock advances after each turn, so you have time to talk. Everyone gets two moves per turn. Power hit and Team up each recharge when the shield breaks.
 
-- **Play on your phones** lets one player create a room. Friends scan the QR code or enter the six-character code, then tap Join room. The host starts once everyone has joined. Only the active player controls the attack. Everyone else can suggest a move. After the shield breaks each phone votes once, with the active player breaking ties.
-- **Share one screen** uses the same rules. Pick one hero per person, pass the device after two moves, and vote by a show of hands.
+- **Play on your phones** lets one player create a room. Friends scan the QR code or enter the six-character code, then tap Join room. The host starts once everyone has joined. Only the active player controls the attack. Teammates can mark a target or suggest a move without spending a turn. After the shield breaks each phone votes once, with the active player breaking ties.
+- **Share one screen** uses the same rules. Choose the player count, pick one hero per person, pass the device after two moves, and vote by a show of hands.
 - **Classic** keeps the full Manhattan map, four or five heroes, secret Gambits and a human or computer opponent on one screen. The AI demo is in the Classic setup screen.
+
+Follow the gold target and suggested move or tap a different engine to change targets. The next move and the cost of ending your turn appear on the board. The vote previews both the time remaining and Doom’s health for each choice.
 
 ## Phone connections
 
@@ -32,7 +34,7 @@ npm run sim:party -- 1000   # Party balance by group size and strategy
 
 The development entry is `dev.html`. To include a shared soundtrack, place `theme.mp3` at the repository root before building. The build copies the supplied `portraits/` directory and audio into `dist/` and loads these files from beside the HTML. Without that file, the music control opens the device picker. The build creates the game at `dist/index.html` and copies it to `index.html`. Publish tested changes and the matching root HTML to `main`. GitHub Actions checks the build and deploys it to the existing Pages site.
 
-Browser checks use Python Playwright after a build. Run `python3 scripts/party_check.py` for Party or `python3 scripts/ui_check.py` for Classic. Set `CHROME_PATH` for a custom Chromium executable. The Party check exercises native audio playback, screen transitions, mute and resume.
+Browser checks use Python Playwright after a build. Run `python3 scripts/party_check.py` for Party or `python3 scripts/ui_check.py` for Classic. Set `CHROME_PATH` for a custom Chromium executable. The Party check covers native playback, the practice round, saved games, voting and rematches at all five group sizes.
 
 For a multi-device check, serve `dist/` at `http://127.0.0.1:8282` and run a local PeerServer on port 9000 with path `/`. Loopback-only hosts also need a STUN listener on 127.0.0.1 port 3478. Run `python3 scripts/phones_check.py`. The local connection settings apply only on localhost or 127.0.0.1 with `?peer=local`. The browser check uses isolated mobile contexts with actual WebRTC connections. To test the backup path, run an MQTT broker with WebSocket support at `ws://127.0.0.1:9300` and set `ROOM_URL=http://127.0.0.1:8282/?peer=relay` when running the same check.
 
@@ -41,6 +43,7 @@ For a multi-device check, serve `dist/` at `http://127.0.0.1:8282` and run a loc
 | Path | Contents |
 |---|---|
 | `src/core/party.ts` | Party actions, powers, clock, rewards, vote and outcome |
+| `src/core/guidance.ts` | Suggested targets, moves and the five-step practice game |
 | `src/core/table.ts` | Room seats, voting, move validation and replay |
 | `src/ui/phones.ts` | Phone connections and recovery |
 | `src/ui/relay.ts` | Encrypted fallback for phone connections |

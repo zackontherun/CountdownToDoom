@@ -5,16 +5,16 @@ import { safe, art, icon } from './presentation';
 import { invite, type Phones } from './phones';
 
 export const mission = `<div class="mission">
-  <div><b>1</b><span>Destroy <strong>2 engines</strong> to break Doom’s shield.</span></div>
+  <div><b>1</b><span>Destroy <strong>any 2 engines</strong> to break Doom’s shield.</span></div>
   <div><b>2</b><span>Hit <strong>Doom</strong> until his health reaches zero.</span></div>
-  <div>${icon('time')}<span>Beat him before midnight. The clock moves after each turn.</span></div>
+  <div>${icon('time')}<span>You get two moves. Then time drops and the next player goes. Win before zero.</span></div>
 </div>`;
 
 export function connectView(code = '', nickname = '') {
   return `<main class="phones">
     <div class="p-over">2–6 players &nbsp; / &nbsp; One phone each</div>
     <h1>${code ? 'Join your friends' : 'Play together'}</h1>
-    <p>Everyone’s on the same team. Take two moves each.</p>
+    <p>Everyone’s on one team. Gold shows a suggested move.</p>
     ${mission}
     <div class="phone-form">
       <label>Your name <small>Optional</small><input id="nickname" maxlength="16" autocomplete="off" placeholder="Use my hero’s name" value="${safe(nickname)}"></label>
@@ -78,7 +78,7 @@ export function roomView(room: Phones) {
     ${
       room.host
         ? `<button class="gold" data-p="begin" ${ready ? '' : 'disabled'}>${ready ? 'Start game ' + icon('right') : members.length < 2 ? 'Waiting for a friend' : 'Waiting for reconnection'}</button>
-    <p>Keep this screen open. You go first.</p>`
+    <p>You go first. Keep this screen open.</p>`
         : `<p role="status">Waiting for ${safe(playerName(members[0]))} to start. Watch for your turn on this phone.</p>`
     }
   </main>`;

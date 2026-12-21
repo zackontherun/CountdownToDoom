@@ -32,8 +32,10 @@ def run(b, n):
     host = new_page(0)
     host.click("[data-t=rules]")
     host.click("[data-p=practice]")
-    for i in range(3):
-        host.click("[data-p=practice]")
+    for i in range(5):
+        assert f"{i+1} of 5" in host.inner_text(".practice .p-over").lower()
+        host.locator(".practice [data-p=practice]").first.click()
+    assert not host.evaluate("localStorage.getItem('ctd-party-v1')")
     assert "won together" in host.inner_text(".practice h2").lower()
     host.click(".practice .gold")
     host.click("[data-t=phones]")
@@ -66,9 +68,22 @@ def run(b, n):
     guest = pages[1]
     guest.wait_for_selector('[data-p=call]')
     assert guest.locator('[data-p=move]').count() == 0
+    # A suggestion is distinct from a target selection and neither rolls dice.
+    current = int(host.get_attribute('.p-engine.selected', 'data-zone'))
+    other = (current + 1) % 3
+    guest.click(f'[data-zone="{other}"]')
+    host.wait_for_selector(f'[data-zone="{other}"] .marks')
+    assert int(host.get_attribute('.p-engine.selected', 'data-zone')) == current
+    host.click(f'[data-zone="{other}"]')
+    guest.wait_for_selector(f'.selected[data-zone="{other}"]')
+    assert guest.locator('.marks .portrait').count() == 1
+    host.click(f'[data-zone="{current}"]')
+    guest.wait_for_selector(f'.selected[data-zone="{current}"]')
     guest.click('[data-call=help]')
     host.wait_for_selector('.chants')
     host.click('[data-move=power]')
+    guest.wait_for_selector('.marks', state='detached')
+    assert host.locator('.recap').inner_text() == guest.locator('.recap').inner_text()
     host.click('[data-move=assist]')
     guest.wait_for_selector('[data-move=power]')
     assert host.locator('[data-p=move]').count() == 0
@@ -100,6 +115,9 @@ def run(b, n):
                 if i == 0:
                     p.click('[data-move=salvo]')
                     p.wait_for_selector('[data-move=salvo][aria-pressed=true]')
+                    assert p.locator('.voters .voted').count() == 1
+                    assert 'health' in p.inner_text('[data-move=salvo]')
+                    assert 'health' in p.inner_text('[data-move=rewind]')
                 else:
                     p.click('[data-move=rewind]' if p.is_enabled('[data-move=rewind]') else '[data-move=salvo]')
         else:

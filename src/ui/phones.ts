@@ -347,6 +347,7 @@ export class Phones {
         if (seat) {
           seat.online = false;
           delete seat.call;
+          delete seat.mark;
           this.publish();
         }
       },

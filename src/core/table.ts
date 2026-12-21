@@ -4,12 +4,19 @@ import type { HeroId } from './types';
 
 export type Vote = 'salvo' | 'rewind';
 export type Call = 'hit' | 'help';
-export type Entry = Seat & { online: boolean; vote?: Vote; call?: Call };
+export type Entry = Seat & { online: boolean; vote?: Vote; call?: Call; mark?: number };
 export type Step = { move: Move; target: number };
-export type Table = { seats: Entry[]; seed: number | null; steps: Step[] };
+export type Table = {
+  seats: Entry[];
+  seed: number | null;
+  steps: Step[];
+  aim?: number;
+  result?: [number, number];
+};
 export type Intent =
   | { kind: 'hero'; id: HeroId }
   | { kind: 'call'; call: Call }
+  | { kind: 'aim'; target: number }
   | { kind: 'move'; move: Move; target: number }
   | { kind: 'count' }
   | { kind: 'start'; seed: number }
@@ -34,6 +41,8 @@ export function replay(table: Table): Party | null {
   return game;
 }
 
+const validSite = (n: number) => Number.isInteger(n) && n >= 0 && n < 3;
+
 export function validTable(value: unknown): value is Table {
   const t = value as Table;
   if (
@@ -46,12 +55,22 @@ export function validTable(value: unknown): value is Table {
     !(t.seed === null ? !t.steps.length : Number.isSafeInteger(t.seed))
   )
     return false;
+  if (t.aim !== undefined && !validSite(t.aim)) return false;
+  if (
+    t.result !== undefined &&
+    (!Array.isArray(t.result) ||
+      t.result.length !== 2 ||
+      !t.result.every((v) => Number.isInteger(v) && v >= 0) ||
+      t.result[0] + t.result[1] > t.seats.length)
+  )
+    return false;
   if (new Set(t.seats.map((s) => s?.id)).size !== t.seats.length) return false;
   return (
     t.seats.every(
       (s) =>
         s &&
         HERO_IDS.includes(s.id) &&
+        (s.mark === undefined || validSite(s.mark)) &&
         typeof s.name === 'string' &&
         s.name.length <= 16 &&
         typeof s.online === 'boolean' &&
@@ -101,11 +120,14 @@ export function applyIntent(
       t.seats.some((s) => !s.online)
     )
       return false;
+    delete t.aim;
+    delete t.result;
     t.seed = input.seed;
     t.steps = [];
     for (const s of t.seats) {
       delete s.vote;
       delete s.call;
+      delete s.mark;
     }
     return true;
   }
@@ -120,6 +142,8 @@ export function applyIntent(
       return false;
     t.seats.splice(input.index, 1);
     if (game) {
+      delete t.aim;
+      delete t.result;
       t.seed = null;
       t.steps = [];
     }
@@ -134,10 +158,18 @@ export function applyIntent(
   if (game.phase === 'end') return false;
   const active = game.turn % t.seats.length;
   const commit = (move: Move, target: number) => {
+    if (game.phase === 'vote') {
+      t.result = [
+        t.seats.filter((s) => s.vote === 'salvo').length,
+        t.seats.filter((s) => s.vote === 'rewind').length,
+      ];
+    }
+    delete t.aim;
     t.steps.push({ move, target });
     for (const s of t.seats) {
       delete s.vote;
       delete s.call;
+      delete s.mark;
     }
     return true;
   };
@@ -153,17 +185,27 @@ export function applyIntent(
     const result = votingResult(t, game);
     return !!result && commit(result, -1);
   }
+  const controls = from === active || (from === 0 && !t.seats[active].online);
+  if (input.kind === 'aim') {
+    if (game.phase !== 'engines' || !validSite(input.target) || !game.engines[input.target].hp) return false;
+    // Teammates point at a target. Only the player in control can change the aim.
+    if (controls) t.aim = input.target;
+    else if (me.mark === input.target) delete me.mark;
+    else me.mark = input.target;
+    return true;
+  }
   if (input.kind === 'call') {
     if (
-      active === from ||
+      controls ||
       (input.call !== 'hit' && input.call !== 'help') ||
       (input.call === 'help' && !currentPlayer(game).link)
     )
       return false;
-    me.call = input.call;
+    if (me.call === input.call) delete me.call;
+    else me.call = input.call;
     return true;
   }
-  if (input.kind !== 'move' || (active !== from && (from !== 0 || t.seats[active].online))) return false;
+  if (input.kind !== 'move' || !controls) return false;
   const { move, target } = input;
   if (!Number.isInteger(target) || target < -1 || target > 2 || !canPlay(game, move, target)) return false;
   return commit(move, target);

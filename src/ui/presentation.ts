@@ -176,6 +176,7 @@ export async function cinematic(
   sub: string,
   speed: Speed,
   hero?: HeroId,
+  squad?: HeroId[],
 ) {
   const big = ['win', 'loss', 'break', 'ultimate', 'rally'].includes(theme);
   const captions: Record<string, string> = {
@@ -199,9 +200,12 @@ export async function cinematic(
           `<i style="height:${20 + ((i * 37) % 81)}%;--fall:${(i % 2 ? -1 : 1) * (9 + (i % 9))}deg;--delay:${((i * 17) % 10) * 0.08}s"></i>`,
       ).join('')}</div>`
     : '';
-  const html = `<div class="cut ${theme} ${big ? 'major' : ''}" style="${hero ? art(hero) : ''}">
+  const team = squad?.length
+    ? `<div class="squad-panels" aria-hidden="true" style="--count:${squad.length}">${squad.map((id, i) => `<i style="${art(id)};--delay:${i * 64}ms"></i>`).join('')}</div>`
+    : '';
+  const html = `<div class="cut ${theme} ${big ? 'major' : ''} ${team ? 'assembled' : ''}" style="${hero ? art(hero) : ''}">
     ${hero ? '<div class="cut-art power-tile"></div>' : ''}
-    ${towers}${big ? sparks() : ''}<div class="cut-text"><small>${captions[theme] || ''}</small>
+    ${towers}${big ? sparks() : ''}${team}<div class="cut-text"><small>${captions[theme] || ''}</small>
     <div class="cut-title">${safe(title)}</div><div class="cut-sub">${safe(sub)}</div></div>
     ${big ? '<span class="skip-cut">Tap to skip</span>' : ''}</div>`;
   await timedOverlay(

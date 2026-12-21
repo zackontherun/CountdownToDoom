@@ -1,6 +1,13 @@
 // Project an energy trail from the active player's badge onto the selected
 // target. The canvas lives for one hit and never captures game input.
-export function fire(target: HTMLElement, color: string, ms: number, collapse: boolean, boss: boolean) {
+export function fire(
+  target: HTMLElement,
+  color: string,
+  ms: number,
+  collapse: boolean,
+  boss: boolean,
+  squad: string[] = [],
+) {
   const origin = document.querySelector('.battlefield .command .portrait')?.getBoundingClientRect();
   if (!origin) return;
   const box = (target.querySelector('.reactor, .boss-dial') || target).getBoundingClientRect();
@@ -47,6 +54,29 @@ export function fire(target: HTMLElement, color: string, ms: number, collapse: b
     const g = ctx!;
     g.clearRect(0, 0, innerWidth, innerHeight);
     g.globalCompositeOperation = 'lighter';
+    // On the finishing blow, coloured trails converge on the life ring.
+    if (squad.length && t < 0.53) {
+      const front = Math.min(1, t / 0.24),
+        back = Math.max(0, (t - 0.22) / 0.31);
+      squad.forEach((tint, i) => {
+        const angle = ((i + 0.25) * Math.PI * 2) / squad.length;
+        const reach = Math.hypot(innerWidth, innerHeight) * 0.72;
+        const at = (p: number) => {
+          const r = reach * (1 - p) ** 1.8;
+          const theta = angle + p * 0.65;
+          return [x + Math.cos(theta) * r, y + Math.sin(theta) * r] as const;
+        };
+        g.beginPath();
+        g.moveTo(...at(back));
+        for (let j = 1; j <= 28; j++) g.lineTo(...at(back + ((front - back) * j) / 28));
+        for (const width of [36, 10, 2]) {
+          g.lineWidth = width;
+          g.strokeStyle = width === 2 ? '#fff' : tint + (width === 10 ? 'b7' : '30');
+          g.stroke();
+        }
+        flare(g, ...at(front), 34, tint);
+      });
+    }
     if (t < 0.39) {
       const head = Math.min(1, t / 0.24),
         tail = Math.max(0, (t - 0.14) / 0.25);

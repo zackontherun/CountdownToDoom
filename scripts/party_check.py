@@ -70,6 +70,8 @@ def play(browser, n, width, height):
     if n == 4:
         check_music(page)
     page.click("[data-t=party]")
+    page.click(f'[data-size="{n}"]')
+    assert page.locator(".roster-pick[aria-pressed=true]").count() == n
     page.fill("[data-seat=cap]", "Alex & <b>Sam")
     for i in range(6):
         seat = page.locator(".roster-pick").nth(i)
@@ -85,7 +87,11 @@ def play(browser, n, width, height):
     assert not page.locator(".active-player strong b").count()
     check_fit()
     assert page.locator(".commands").bounding_box()["y"] < height
+    assert page.locator('.pathway .now').count() == 1
+    assert page.get_attribute('.commands .best', 'data-move') == 'power'
     page.click("[data-p=target][data-zone='1']")
+    place=page.inner_text(".p-engine.selected strong").replace("\n", " ")
+    assert place in page.inner_text('.commands .best').replace("\n"," ")
     speed("fast" if n == 4 else "instant")
     page.click("[data-move=power]")
     if n == 4:
@@ -95,6 +101,19 @@ def play(browser, n, width, height):
     assert not page.is_enabled("[data-move=power]")
     s = page.evaluate(PARTY)
     assert s["ap"] == 1
+    assert page.inner_text(".recap") == s["recap"]
+    page.click("[data-p=help]")
+    page.click(".quick-rules [data-p=practice]")
+    for index in range(5):
+        if index == 3:
+            page.click('.trial-vote [data-choice=rewind]')
+        else:
+            page.click('.practice [data-p=practice]')
+        assert page.evaluate(PARTY) == s
+        assert page.evaluate("""const el=document.querySelector('.modal-card');
+            el.scrollWidth <= el.clientWidth+1 && el.scrollHeight <= el.clientHeight+1""")
+    page.click('.practice [data-m=close]')
+    assert page.inner_text(".recap") == s["recap"]
     page.click("[data-p=menu]")
     page.click("#modal [data-p=home]")
     page.reload()
