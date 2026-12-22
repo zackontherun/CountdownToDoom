@@ -40,6 +40,7 @@ type Ticket = {
   hosting: boolean;
   best?: number;
   at?: number;
+  lost?: boolean; // the room couldn't be found last time
   saved?: { table: Table; keys: string[] };
 };
 export type Gap = { index: number; id: HeroId; name: string };
@@ -242,6 +243,7 @@ export class Phones {
   }
 
   private live() {
+    delete this.ticket.lost;
     window.clearTimeout(this.timer);
     window.clearTimeout(this.fallbackTimer);
     this.status = 'live';
@@ -261,6 +263,11 @@ export class Phones {
   }
   private fail(reason: string) {
     this.shutdown();
+    // Next time they open the game, start at the menu. Their seat still waits behind the room's own link.
+    if (!this.host) {
+      this.ticket.lost = true;
+      this.persist();
+    }
     this.status = 'failed';
     this.notice = reason;
     this.update();

@@ -1243,7 +1243,7 @@ export function partyUI(
   function tryResume() {
     const saved = restoreTicket();
     const requested = joinCode();
-    if (saved && (!requested || saved.code === requested)) {
+    if (saved && (requested ? saved.code === requested : !saved.lost)) {
       mount('lobby');
       connect(saved);
     } else if (requested) phones(requested);
