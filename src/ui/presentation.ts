@@ -2,6 +2,15 @@ import { HEROES, HERO_IDS } from '../core/data';
 import type { HeroId } from '../core/types';
 import { timedOverlay, sfx, type Speed } from './fx';
 
+// The supplied artwork loads as separate files, so the game appears before the pictures do.
+for (const [name, file] of Object.entries({
+  storm: 'rupture',
+  city: 'city',
+  powers: 'powers',
+  emblems: 'emblems',
+}))
+  document.documentElement.style.setProperty(`--${name}`, `url('./art/${file}.webp?v=1')`);
+
 export function safe(s: string) {
   return s.replace(
     /[&<>"']/g,

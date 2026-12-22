@@ -102,6 +102,8 @@ let soundOn = true;
 export function setSound(on: boolean) {
   soundOn = on;
 }
+/** The shared audio context, or nothing while sound effects are off or still locked. */
+export const audio = () => (soundOn && ctx?.state === 'running' ? ctx : null);
 export function unlockAudio() {
   try {
     if (!ctx) {

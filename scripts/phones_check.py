@@ -9,7 +9,7 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-URL = os.environ.get('ROOM_URL', 'http://127.0.0.1:8282/?peer=local')
+URL = os.environ.get('ROOM_URL', 'http://127.0.0.1:8282/?menu&peer=local')
 REPORT = Path(__file__).resolve().parents[1] / "report" / "img"
 REPORT.mkdir(parents=True, exist_ok=True)
 

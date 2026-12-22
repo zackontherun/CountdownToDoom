@@ -48,7 +48,6 @@ export default defineConfig({
   server: { open: '/dev.html' },
   build: {
     target: 'es2020',
-    minify: false,
     assetsInlineLimit: 100000000,
     cssCodeSplit: false,
     modulePreload: { polyfill: false },

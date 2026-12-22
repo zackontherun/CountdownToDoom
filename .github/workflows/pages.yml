@@ -27,8 +27,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - name: The committed ./index.html must match the fresh build
-        run: git diff --exit-code -- index.html
+      - name: The committed pages must match the fresh build
+        run: git diff --exit-code -- index.html fight cap iron thor hulk widow witch
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

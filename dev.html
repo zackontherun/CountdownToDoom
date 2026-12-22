@@ -6,9 +6,69 @@
     <meta name="theme-color" content="#0b1220" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 3 57 17.5v29L32 61 7 46.5v-29Z' fill='%2338e08f'/%3E%3Ccircle cx='32' cy='32' r='13' fill='%230a1120'/%3E%3C/svg%3E" />
     <title>Countdown to Doom</title>
-    <meta name="description" content="Team up on 2–6 phones or share a screen. Destroy two engines and defeat Doom before midnight. Includes a quick practice round and a tactical Classic mode." />
+    <!-- cards -->
+    <style>
+      /* Just enough to paint the first frame. The rest arrives with the game. */
+      html,
+      body {
+        margin: 0;
+        background: #02060a;
+      }
+      #hello {
+        display: none;
+      }
+      #hello.on {
+        display: block;
+        position: fixed;
+        z-index: 70;
+        left: 0;
+        right: 0;
+        top: min(37dvh, 84vw);
+        transform: translateY(-62%);
+        text-align: center;
+        color: #ecf7fa;
+      }
+      @media (min-aspect-ratio: 9/10) {
+        #hello.on {
+          left: calc(36vw - 260px);
+          right: auto;
+          width: 520px;
+          top: 47dvh;
+        }
+      }
+    </style>
   </head>
   <body>
+    <div id="hello" aria-hidden="true"><small>Where you are</small><b></b></div>
+    <script>
+      (function () {
+        var hash = location.hash;
+        var ask = new URLSearchParams(location.search);
+        var join = /^#join=/i.test(hash);
+        var known = false;
+        try {
+          for (var i = 0; i < localStorage.length; i++)
+            if (/^ctd-/.test(localStorage.key(i)) && localStorage.key(i) !== 'ctd-music-muted-v1') known = true;
+        } catch (e) {}
+        // The opening plays for a call-up, and for anyone who hasn't been here before.
+        var show = !ask.has('menu') && !join && (hash.length > 1 || !known);
+        window.ctdOpening = show;
+        if (!show) return;
+        var now = new Date();
+        var hello = document.getElementById('hello');
+        hello.querySelector('b').textContent =
+          (now.getHours() % 12 || 12) + ':' + ('0' + now.getMinutes()).slice(-2);
+        hello.className = 'on';
+        var as = ask.get('as');
+        if (/^(cap|iron|thor|hulk|widow|witch)$/.test(as || '')) {
+          var face = document.createElement('link');
+          face.rel = 'preload';
+          face.as = 'image';
+          face.href = './portraits/' + as + '.webp?v=2';
+          document.head.appendChild(face);
+        }
+      })();
+    </script>
     <div id="app"></div>
     <script type="module" src="/src/ui/main.ts"></script>
   </body>

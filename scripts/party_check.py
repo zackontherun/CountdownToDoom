@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 IMAGES = ROOT / "report" / "img"
 IMAGES.mkdir(parents=True, exist_ok=True)
-URL = (ROOT / "dist" / "index.html").as_uri()
+URL = (ROOT / "dist" / "index.html").as_uri() + "?menu"
 PARTY = "JSON.parse(localStorage.getItem('ctd-party-v1'))"
 
 

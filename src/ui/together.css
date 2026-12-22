@@ -1,5 +1,5 @@
 .portrait.power-tile {
-  background-image: url('./art/emblems.webp');
+  background-image: var(--emblems);
   background-size: var(--sheet);
   background-position: var(--badge);
 }

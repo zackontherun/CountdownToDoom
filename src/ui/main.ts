@@ -16,6 +16,7 @@ import type {
   Action, FightTarget, GambitId, GameEvent, GameState, HeroId, HeroState, LocId, OrderAction, OrderId, Seat,
 } from '../core/types';
 import { createBoard, type BoardView, type Highlight } from './board';
+import { frontDoor, incoming, me } from './door';
 import { banner, setSound, sfx, showRoll, skipAnimations, toast, unlockAudio, type Speed } from './fx';
 
 // ---------------------------------------------------------------- storage
@@ -134,6 +135,11 @@ const party = partyUI(elParty,{
 function say(msg: string) {
   toast(elToast, msg);
 }
+const door = frontDoor({
+  menu: () => show('title'),
+  say,
+  reduce: () => app.settings.reduceMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+});
 // On a phone the board and the buttons are stacked, so bring the right one into view.
 const stacked = window.matchMedia('(max-aspect-ratio: 1/1), (max-width: 820px)');
 function focusBoard() {
@@ -184,6 +190,7 @@ function renderTitle() {
   const saved = load<GameState>(SAVE_KEY);
   const canContinue = !!saved && saved.version === 1 && saved.phase !== 'gameOver';
   const quick = savedParty();
+  const mine = me();
   elTitle.innerHTML = `
     ${sparks()}
     <div class="title-tools">${musicButton()}<button class="p-plain" data-t="settings" aria-label="Settings">${icon('settings')}</button></div>
@@ -197,6 +204,10 @@ function renderTitle() {
         ${canContinue ? `<button class="resume" data-t="continue">${icon('play')} Resume Classic · Round ${saved!.round}</button>` : ''}
         <button data-t="phones" class="mode primary">${icon('crew')}<span><strong>Play on your phones</strong><small>2–6 players &nbsp;·&nbsp; QR or code</small></span>${icon('right')}</button>
         <button data-t="party" class="mode">${icon('play')}<span><strong>Share one screen</strong><small>2–6 players &nbsp;·&nbsp; Pass and play</small></span>${icon('right')}</button>
+        <div class="mode-pair">
+          <button data-t="callup" class="mode dare">${icon('bolt')}<span><strong>Challenge a friend</strong><small>Send them a personal link</small></span></button>
+          <button data-t="solo" class="mode">${icon('time')}<span><strong>60-second solo</strong><small>${mine.best ? `Your best: ${mine.best.toLocaleString('en')}` : 'One thumb'}</small></span></button>
+        </div>
       </div>
       <div class="title-links">
         <button data-t="practice">${icon('dice')} Learn in 5 taps</button>
@@ -212,6 +223,8 @@ elTitle.addEventListener('click', (e) => {
   if (!b) return;
   sfx('click');
   const t = b.getAttribute('data-t');
+  if (t === 'callup') return door.callUp();
+  if (t === 'solo') return door.solo();
   if (t === 'phones') {
     show('party');
     return party.phones();
@@ -1557,12 +1570,23 @@ const hot = (window as unknown as { claude?: { hot?: Hot } }).claude?.hot;
 // a republish reloads the page: hand the game in progress back to the new version
 hot?.snapshot?.(() => ({ s: app.screen === 'game' && app.s && !isDemo(app.s) && app.s.phase !== 'gameOver' ? app.s : null }));
 function boot(data: { s?: GameState | null } | undefined) {
+  const call = incoming();
   if (data && data.s && data.s.version === 1) startFromState(data.s);
-  else if (party.tryResume()) show('party');
-  else show('title');
+  else if (call) {
+    show('title');
+    door.open(call);
+  } else if (party.tryResume()) show('party');
+  else {
+    show('title');
+    if ((window as { ctdOpening?: boolean }).ctdOpening) door.open(null);
+  }
 }
 window.addEventListener('hashchange', () => {
-  if (app.screen === 'title' && party.tryResume()) show('party');
+  const call = incoming();
+  if (call) {
+    show('title');
+    door.open(call);
+  } else if (app.screen === 'title' && !door.active && party.tryResume()) show('party');
 });
 if (hot?.ready) hot.ready(boot);
 else boot(hot?.data);
@@ -1580,6 +1604,9 @@ else boot(hot?.data);
   },
   get privacy() {
     return app.privacy;
+  },
+  get door() {
+    return door;
   },
   setSpeed(v: Speed) {
     app.settings.speed = v;

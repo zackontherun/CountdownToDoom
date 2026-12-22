@@ -12,7 +12,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
-URL = (ROOT / 'dist' / 'index.html').as_uri()
+URL = (ROOT / 'dist' / 'index.html').as_uri() + '?menu'
 IMG = ROOT / 'report' / 'img'
 IMG.mkdir(parents=True, exist_ok=True)
 REPORT = {'errors': [], 'checks': [], 'games': []}

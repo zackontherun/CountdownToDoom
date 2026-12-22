@@ -10,9 +10,6 @@
   font-display: swap;
 }
 :root {
-  --storm: url('./art/rupture.webp');
-  --city: url('./art/city.webp');
-  --powers: url('./art/powers.webp');
   --poster: Anton, Impact, sans-serif;
   --label: Barlow, 'Arial Narrow', sans-serif;
   --gold: #ffd47c;
@@ -2027,4 +2024,20 @@ a:focus-visible {
   .mode .ico:last-child {
     width: 16px;
   }
+}
+.mode-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.mode-pair .mode {
+  padding-inline: 13px;
+  gap: 10px;
+}
+.mode-pair .mode strong {
+  font-size: 18px;
+}
+.mode.dare {
+  border-color: #ffd47c99;
+  color: var(--gold);
 }
