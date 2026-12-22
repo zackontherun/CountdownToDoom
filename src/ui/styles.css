@@ -184,15 +184,12 @@ b { font-weight: 800; }
 @keyframes glow { 50% { opacity: 0.45; } }
 .engine-site { fill: none; stroke: var(--doom); stroke-width: 3; stroke-dasharray: 4 6; opacity: 0; transition: opacity 0.3s; pointer-events: none; }
 .sites.show .engine-site { opacity: 0.85; }
-.engine .pylon { fill: #1f3b2e; stroke: #48f5a4; stroke-width: 2.5; stroke-linejoin: round; }
-.engine .pylon-lines { stroke: #48f5a4; stroke-width: 2; opacity: 0.8; }
-.engine .pylon-core { fill: #9dffd0; stroke: #48f5a4; stroke-width: 2; animation: core 1.6s ease-in-out infinite; }
-@keyframes core { 50% { fill: #48f5a4; } }
-.engine.dead .pylon { fill: #2a2f36; stroke: #69717c; }
-.engine.dead .wreck-x { stroke: #ff5d5d; stroke-width: 4; stroke-linecap: round; opacity: 0.85; }
+.engine .gem { animation: core 2.4s ease-in-out infinite; }
+@keyframes core { 50% { transform: scale(1.09); filter: brightness(1.25); } }
+.engine.dead { opacity: 0.5; }
 .engine-ring { fill: none; stroke: #48f5a4; stroke-width: 6; stroke-linecap: round; opacity: 0.9; pointer-events: none; }
 .engine-hp-bg { fill: #071a10; stroke: #48f5a4; stroke-width: 1.5; }
-.engine-hp { fill: #b9ffdc; font-size: 12px; font-weight: 900; }
+.engine-hp { fill: #fff; font-size: 12px; font-weight: 900; }
 .tokens, .movers, .hl, .fx { pointer-events: none; }
 .bot-hex { fill: #7a8698; stroke: #11161d; stroke-width: 2.5; }
 .bot-eye { fill: #ff4b4b; }
@@ -385,3 +382,35 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after 
 .hero-token.lv3 .lvl-badge circle { stroke: #ffd34d; fill: #3a2a00; }
 .float.xp { fill: #fff3b0; font-size: 18px; }
 .banner-inner.ultimate { background: linear-gradient(90deg, #ff9d2e, #ffd34d, #fff3b0, #ffd34d, #ff9d2e); color: #241400; border-top: 3px solid #fff; border-bottom: 3px solid #fff; }
+
+/* ---------- the stones ---------- */
+.story-card { text-align: center; padding: 1rem 0 0.4rem; }
+.story-card h2 { margin: 0.2rem 0 0.5rem; font-size: clamp(1.7rem, 7vw, 2.5rem); line-height: 1.08; text-wrap: balance; }
+.story-card > p { margin: 0 0 1.1rem; font-size: 1.05rem; }
+.sides { display: grid; gap: 0.7rem; margin-bottom: 1.2rem; }
+.sides p { margin: 0; padding: 0.75rem 0.9rem; border-radius: 10px; font-size: 1rem; line-height: 1.45; text-align: left; }
+.sides b { display: block; font-size: 1.1rem; }
+.for-heroes { background: #3a311066; border: 1px solid #806a1c; }
+.for-heroes b { color: var(--hero); }
+.for-doom { background: #0d2219; border: 1px solid #2c8a5c; }
+.for-doom b { color: var(--doom); }
+.story-card .btn { width: 100%; }
+@media (min-width: 620px) {
+  .sides:has(p + p) { grid-template-columns: 1fr 1fr; }
+}
+@media (max-height: 600px) {
+  .story-card { padding-top: 0.2rem; }
+  .story-card h2 { font-size: 1.5rem; margin: 0 0 0.2rem; }
+  .story-card > p { margin-bottom: 0.6rem; font-size: 0.95rem; }
+  .sides { gap: 0.45rem; margin-bottom: 0.7rem; }
+  .sides p { padding: 0.45rem 0.7rem; font-size: 0.92rem; line-height: 1.35; }
+}
+.rules-stones .stones { margin: 0.4rem 0 0.8rem; }
+.rules-stones .stone { max-width: 76px; }
+.stone-slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem; margin: 0.7rem 0; }
+.stone-slots div { display: flex; flex-direction: column; align-items: center; padding: 0.5rem 0.2rem; border: 1px dashed #4a5a78; border-radius: 10px; text-align: center; }
+.stone-slots .set { border-style: solid; border-color: #2c8a5c; background: #0d2219; }
+.stone-slots .stone { width: 44px; margin-bottom: 0.3rem; }
+.stone-slots b { font-size: 0.86rem; }
+.stone-slots small { font-size: 0.78rem; color: #b9c7de; }
+.banner-title .stone { width: 2.1em; margin: -1.5em auto 0; }

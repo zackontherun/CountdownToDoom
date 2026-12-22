@@ -61,7 +61,7 @@ export function ending(s: Party): Ending {
     return {
       id: 'shield',
       title: 'He never looked up',
-      text: 'His shield held all night. Next time, pick two engines and stick to them.',
+      text: 'His shield held all night. Next time, pick two stones and stick to them.',
     };
   if (s.stage === 1)
     return {
@@ -262,9 +262,9 @@ const prizes: Prize[] = [
     text: (p) => `One hit for ${p.best}.`,
   },
   {
-    title: 'Wrecking crew',
+    title: 'Sticky fingers',
     score: (p) => p.kills * 34,
-    text: (p) => `Finished off ${many(p.kills, 'engine')}.`,
+    text: (p) => `Took ${many(p.kills, 'stone')} off Doom.`,
   },
   {
     title: 'Plays well with others',

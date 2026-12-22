@@ -438,46 +438,40 @@
   flex: 1 1 0;
   min-width: 0;
   padding: 6px 5px 7px;
-  border: 1px solid #54ffc04d;
+  border: 1px solid color-mix(in srgb, var(--ink, #54ffc0) 42%, transparent);
   border-radius: 7px;
-  background: linear-gradient(#0a2226c7, #050f16eb);
+  background: linear-gradient(color-mix(in srgb, var(--ink, #1f7a5c) 17%, #07141bd9), #050f16eb);
   color: var(--ice);
   text-align: center;
   transition:
     border-color 0.15s,
     transform 0.15s;
 }
-.b-engine .reactor {
+.stone {
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 0 7px var(--ink));
+}
+.b-engine .stone {
+  flex: none;
   width: calc(46px * var(--k));
   height: calc(46px * var(--k));
-  margin: -2px -5px 0 -7px;
-  color: #54ffc0;
-  overflow: visible;
-  filter: drop-shadow(0 0 9px #1fe39a99);
+  margin-right: 5px;
 }
-.b-engine .orbit {
-  animation: orbit 3.4s linear infinite;
-  transform-origin: 75px 68px;
+.claws path {
+  transform-box: view-box;
+  transform-origin: 0 0;
+  transition: transform 0.3s;
 }
-@keyframes orbit {
-  50% {
-    transform: rotate(14deg) scaleX(0.72);
+.b-engine.low .claws path {
+  animation: loosen 0.42s infinite alternate ease-in-out;
+}
+@keyframes loosen {
+  0% {
+    transform: scale(1.05);
   }
-}
-.b-engine .scar {
-  opacity: 0;
-}
-.b-engine.low .scar {
-  opacity: 1;
-  animation: scar 0.5s infinite alternate;
-}
-.b-engine.low .reactor {
-  color: #ffb45c;
-  filter: drop-shadow(0 0 9px #ff7a2e);
-}
-@keyframes scar {
   100% {
-    opacity: 0.45;
+    transform: scale(1.2) rotate(4deg);
   }
 }
 .b-engine strong,
@@ -500,6 +494,15 @@
   font: 400 calc(34px * var(--k)) / 1.12 var(--poster);
   font-variant-numeric: tabular-nums;
 }
+.b-engine .b-hp b {
+  display: grid;
+  font-size: calc(31px * var(--k));
+  line-height: 1;
+}
+.b-engine .b-hp em {
+  font: 700 calc(11.5px * var(--k)) / 0.95 var(--label);
+  color: #c0d3da;
+}
 .b-engine .meter {
   width: 100%;
   height: 4px;
@@ -511,11 +514,8 @@
 .b-engine .meter i {
   display: block;
   height: 100%;
-  background: #54ffc0;
+  background: var(--ink, #54ffc0);
   transition: width 0.4s;
-}
-.b-engine.low .meter i {
-  background: #ffb45c;
 }
 .b-engine small,
 .b-rift small,
@@ -530,17 +530,26 @@
     0 0 0 1px var(--gold),
     0 0 24px #ffd47c4d;
 }
-.b-engine.down,
 .b-rift.down {
   opacity: 0.42;
   border-color: #ffffff1f;
 }
-.b-engine.down .reactor {
-  color: #45555c;
-  filter: grayscale(1) brightness(0.5);
-  transform: rotate(-11deg) translateY(5px);
+/* yours now: out of its claws and glowing */
+.b-engine.down {
+  border-color: var(--gold);
+  background: linear-gradient(color-mix(in srgb, var(--ink) 34%, #07141bd9), #050f16eb);
 }
-.b-engine.boom .reactor {
+.b-engine.down .meter {
+  visibility: hidden;
+}
+.b-engine.down small {
+  color: var(--gold);
+}
+.b-engine.down .stone {
+  margin-right: 0;
+  filter: drop-shadow(0 0 12px var(--ink));
+}
+.b-engine.boom .stone {
   animation: boom 0.7s ease-out;
 }
 @keyframes boom {
@@ -2248,6 +2257,72 @@
   border-color: #ff5a3c;
   background: #1d0708f0;
 }
+/* the stones, when they're the story */
+.cut-big.story {
+  padding: 30px 26px 84px;
+  background: linear-gradient(transparent, #02060ae0 26%, #02060afa 48%, #02060afa 86%, transparent);
+}
+.stones {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+.stones .stone {
+  width: 27%;
+  max-width: 124px;
+  filter: drop-shadow(0 0 16px var(--ink));
+  animation:
+    stone-in 0.6s calc(var(--i, 0) * 0.16s) cubic-bezier(0.1, 1.3, 0.3, 1) both,
+    stone-hover 2.6s calc(0.8s + var(--i, 0) * 0.3s) infinite alternate ease-in-out;
+}
+.stones .stone:nth-child(2) {
+  --i: 1;
+}
+.stones .stone:nth-child(3) {
+  --i: 2;
+}
+@keyframes stone-in {
+  0% {
+    transform: translateY(-60px) scale(2.2);
+    opacity: 0;
+    filter: brightness(4);
+  }
+}
+@keyframes stone-hover {
+  100% {
+    transform: translateY(-7px);
+  }
+}
+.cut-big.story b {
+  text-wrap: balance;
+}
+@media (max-height: 600px) {
+  .stones {
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+  .stones .stone {
+    max-width: 62px;
+  }
+}
+@media (max-height: 440px) {
+  .cut-big.story {
+    padding-block: 12px 30px;
+  }
+  .cut-big.story b {
+    font-size: 40px;
+  }
+}
+.cut-note.got {
+  border-color: var(--ink);
+}
+.cut-note.got .stone {
+  width: 104px;
+  margin: -78px auto 6px;
+  filter: drop-shadow(0 0 20px var(--ink));
+  animation: stone-in 0.5s cubic-bezier(0.1, 1.3, 0.3, 1) both;
+}
 .cut-note.good {
   border-color: var(--mint);
 }
@@ -3106,7 +3181,7 @@
   .b-deck {
     height: 236px;
   }
-  .b-engine .reactor {
+  .b-engine .stone {
     width: 36px;
     height: 36px;
   }
@@ -3382,7 +3457,7 @@
   .b-hp {
     min-height: 34px;
   }
-  .b-engine .reactor {
+  .b-engine .stone {
     width: 34px;
     height: 34px;
   }

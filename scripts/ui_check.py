@@ -184,6 +184,7 @@ def main():
             page.wait_for_selector('.setup')
             fits.append(page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'))
             page.click('[data-s="start"]')
+            page.click('.story-card [data-m="close"]')  # why everyone's fighting
             page.evaluate("window.__ctd.setSpeed('instant')")
             idle(page)
             fits.append(page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'))
@@ -258,6 +259,7 @@ def main():
         page.wait_for_selector('.setup')
         shot(page, '02-setup-ipad')
         page.click('[data-s="start"]')
+        page.click('.story-card [data-m="close"]')  # why everyone's fighting
         page.evaluate("window.__ctd.setSpeed('instant')")
         idle(page)
         shot(page, '03-engines-ipad')
@@ -298,6 +300,7 @@ def main():
                 for i in range(n):  # the setup screen re-renders after each tap, so re-query
                     page.query_selector_all('[data-s="seat"]')[i].click()
             page.click('[data-s="start"]')
+            page.click('.story-card [data-m="close"]')  # why everyone's fighting
             page.evaluate("window.__ctd.setSpeed('instant')")
             idle(page)
             shots = {'heroTurn': {'name': f'10-{label}-hero'}, 'doomTurn': {'name': f'11-{label}-doom'}, 'plot': {'name': f'12-{label}-plot'}, 'setupEngines': {'name': f'13-{label}-engines'}}
@@ -319,6 +322,7 @@ def main():
                 page.click('[data-hero="cap"]')
                 page.click('[data-hero="witch"]')
             page.click('[data-s="start"]')
+            page.click('.story-card [data-m="close"]')  # why everyone's fighting
             page.evaluate("window.__ctd.setSpeed('instant')")
             steps, phases = drive(page, random.Random(1000 + g), 6000, f'fuzz-{g}')
             s = state(page)

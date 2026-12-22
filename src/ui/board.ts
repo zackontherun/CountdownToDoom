@@ -4,6 +4,7 @@
 
 import { GAMBITS, HEROES, LOCATIONS, LOC_IDS } from '../core/data';
 import type { GameState, HeroId, LocId } from '../core/types';
+import { claws, cutStone, stoneInk, stoneKinds } from './stones';
 
 const NS = 'http://www.w3.org/2000/svg';
 const R = 54; // location space radius
@@ -84,9 +85,7 @@ export function createBoard(host: HTMLElement, onTap: (loc: LocId) => void): Boa
     <radialGradient id="gEmbassy" cx="0.5" cy="0.35" r="0.7">
       <stop offset="0" stop-color="#2e5a46"/><stop offset="1" stop-color="#14281f"/>
     </radialGradient>
-    <radialGradient id="gEngineGlow">
-      <stop offset="0" stop-color="#39f29a" stop-opacity="0.55"/><stop offset="1" stop-color="#39f29a" stop-opacity="0"/>
-    </radialGradient>
+    ${stoneKinds.map((k, i) => `<radialGradient id="gStone${i}"><stop offset="0" stop-color="${stoneInk[k]}" stop-opacity="0.7"/><stop offset="1" stop-color="${stoneInk[k]}" stop-opacity="0"/></radialGradient>`).join('')}
     <filter id="fShadow" x="-30%" y="-30%" width="160%" height="160%">
       <feDropShadow dx="0" dy="3" stdDeviation="2.5" flood-color="#000" flood-opacity="0.55"/>
     </filter>
@@ -212,17 +211,14 @@ export function createBoard(host: HTMLElement, onTap: (loc: LocId) => void): Boa
           const frac = eng.hp / eng.maxHp;
           const circ = 2 * Math.PI * (R - 5);
           html += `<g transform="translate(${L.x + ex},${L.y + 4})" class="engine">
-            <circle r="46" fill="url(#gEngineGlow)"/>
-            <path d="M-11 22 L-4 -20 L4 -20 L11 22 Z" class="pylon"/>
-            <path d="M-6 6 H6 M-8 14 H8 M-4 -6 H4" class="pylon-lines"/>
-            <circle cy="-26" r="7" class="pylon-core"/>
+            <circle r="50" fill="url(#gStone${eng.id})"/>
+            <g transform="translate(0,-9) scale(.5)"><g class="gem">${cutStone(stoneKinds[eng.id])}</g>${claws}</g>
           </g>
-          <circle cx="${L.x}" cy="${L.y}" r="${R - 5}" class="engine-ring" transform="rotate(-90 ${L.x} ${L.y})" stroke-dasharray="${(circ * frac).toFixed(1)} ${circ.toFixed(1)}"/>
-          <g transform="translate(${L.x + ex},${L.y + 37})"><rect x="-21" y="-11" width="42" height="20" rx="6" class="engine-hp-bg"/><text class="engine-hp" text-anchor="middle" y="4">${eng.hp}/${eng.maxHp}</text></g>`;
+          <circle cx="${L.x}" cy="${L.y}" r="${R - 5}" class="engine-ring" style="stroke:${stoneInk[stoneKinds[eng.id]]}" transform="rotate(-90 ${L.x} ${L.y})" stroke-dasharray="${(circ * frac).toFixed(1)} ${circ.toFixed(1)}"/>
+          <g transform="translate(${L.x + ex},${L.y + 37})"><rect x="-21" y="-11" width="42" height="20" rx="6" class="engine-hp-bg" style="stroke:${stoneInk[stoneKinds[eng.id]]}"/><text class="engine-hp" text-anchor="middle" y="4">${eng.hp}/${eng.maxHp}</text></g>`;
         } else {
           html += `<g transform="translate(${L.x + ex},${L.y + 4})" class="engine dead">
-            <path d="M-11 22 L-6 -2 L-1 6 L3 -10 L11 22 Z" class="pylon"/>
-            <path d="M-14 -14 L14 14 M14 -14 L-14 14" class="wreck-x"/>
+            <g transform="translate(0,2) scale(.42)">${claws}</g>
           </g>`;
         }
       }

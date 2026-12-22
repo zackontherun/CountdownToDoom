@@ -45,9 +45,9 @@ describe('setup', () => {
     expect(() => createGame({ seed: 1, heroes: ['cap', 'cap', 'thor', 'hulk'] })).toThrow();
     expect(createGame({ seed: 1, heroes: [...TEAM, 'widow'] }).numHeroes).toBe(5);
   });
-  it('starts round 1 after Doom places 3 Engines on Engine sites', () => {
+  it('starts round 1 after Doom places his 3 stones', () => {
     const s = createGame({ seed: 3, heroes: TEAM });
-    expect(checkAction(s, { type: 'placeEngines', locs: ['CP', 'TS', 'WS'] })).toMatch(/not an Engine site/);
+    expect(checkAction(s, { type: 'placeEngines', locs: ['CP', 'TS', 'WS'] })).toMatch(/can’t keep a stone at Times Square/);
     expect(checkAction(s, { type: 'placeEngines', locs: ['CP', 'CP', 'WS'] })).toBeTruthy();
     applyAction(s, { type: 'placeEngines', locs: ['CP', 'WS', 'CH'] });
     expect(s.round).toBe(1);
@@ -203,13 +203,13 @@ describe('heroes', () => {
 });
 
 describe('field, KO, captures, gambits', () => {
-  it('Doom cannot be hurt until 2 Engines fall; then DOOM UNBOUND', () => {
+  it('Doom can’t be hurt until 2 stones are taken', () => {
     const s = started();
     toHeroTurn(s, 'hulk');
     clearBoard(s);
     s.doom.loc = 'TS';
     applyAction(s, { type: 'move', to: 'TS' });
-    expect(checkAction(s, { type: 'fight', loc: 'TS', target: 'doom' })).toMatch(/Field/);
+    expect(checkAction(s, { type: 'fight', loc: 'TS', target: 'doom' })).toMatch(/shield is up/);
     s.engines[0].hp = 0;
     s.engines[0].destroyed = true;
     s.engines[1].hp = 1;

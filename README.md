@@ -6,7 +6,7 @@
 
 **Party Mode** is for 2–6 friends on one team, with one phone each or one shared screen. Choose **Learn in 5 taps** for a short practice round.
 
-1. **Break any two of the three engines** to bring down Doom’s shield. The one you leave standing changes the last fight.
+1. **Take any two of the three stones.** They hold up his shield. Each does what its name says: the Time Stone wins back minutes, the Power Stone gives everyone energy, and the Reality Stone is the easiest to take. Doom uses whichever one you leave him.
 2. **Smash his armour**, then hit him or close the rifts that speed up the clock.
 3. **Finish him together.** Everyone taps in as the ring closes, one after another.
 
@@ -24,7 +24,7 @@ There are three difficulty levels, eight timelines, four moods for Doom, side mi
 |---|---|
 | Play on your phones | One player opens a room. Friends scan the code, tap the link or type six characters. Each phone shows only what that player can do. |
 | Share one screen | The same rules on one phone, tablet or laptop. Point to vote, and hand it round. |
-| Classic | The full Manhattan map, four or five heroes, secret Gambits and a human or computer Doom. |
+| Classic | The full Manhattan map, four or five heroes, hidden traps and a human or computer Doom. |
 
 ## Phone connections
 

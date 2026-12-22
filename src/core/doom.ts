@@ -17,7 +17,7 @@ const lines = {
   broken: ['Do you know what that beam cost?', 'I’ll have you know I built that myself.'],
   trap: ['Stay there. Think about what you’ve done.', 'One less of you to listen to.', 'Comfortable? Good.'],
   beam: ['There goes the evening.', 'Tick. Tock. Boom.'],
-  engine: ['I have two more. I always have two more.', 'That one was mostly for show.', 'I never liked that one.'],
+  engine: ['I have two more. I always have two more.', 'Careful with that. It’s older than your planet.', 'Put that back. You don’t know where it’s been.'],
   armour: ['You broke my shield. Do you know what’s under it? More shield.', 'Oh, good. I was getting bored in there.'],
   rifts: ['You’ve ruined my armour. I’ll ruin your minutes.', 'Let’s see how you do with holes in the sky.'],
   last: ['Enough. I was being polite.', 'You were supposed to be a footnote.'],

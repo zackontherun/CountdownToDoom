@@ -14,12 +14,12 @@
     {
       "name": "heroes level up during a game",
       "ok": true,
-      "detail": "[('cap', 2, 4), ('iron', 2, 6), ('thor', 3, 8), ('hulk', 2, 7), ('widow', 3, 10)]"
+      "detail": "[('cap', 3, 8), ('iron', 3, 8), ('thor', 3, 8), ('hulk', 2, 5), ('widow', 2, 7)]"
     },
     {
       "name": "AI demo game finishes",
       "ok": true,
-      "detail": "winner=doom round=8 31.6s"
+      "detail": "winner=doom round=8 32.9s"
     },
     {
       "name": "AI demo keeps invariants",
@@ -64,42 +64,42 @@
     {
       "name": "tablet: human-driven game reaches the end",
       "ok": true,
-      "detail": "winner=doom round=5 actions=77"
+      "detail": "winner=doom round=5 actions=76"
     },
     {
       "name": "iphone-heroes-vs-ai-doom: game reaches the end",
       "ok": true,
-      "detail": "winner=doom round=5 steps=94"
+      "detail": "winner=doom round=4 steps=87"
     },
     {
       "name": "iphone-doom-vs-ai-heroes: game reaches the end",
       "ok": true,
-      "detail": "winner=heroes round=3 steps=71"
+      "detail": "winner=heroes round=4 steps=77"
     },
     {
       "name": "fuzz game 0: ends cleanly",
       "ok": true,
-      "detail": "heroes=['cap', 'iron', 'thor', 'hulk'] winner=doom round=5 steps=207"
+      "detail": "heroes=['cap', 'iron', 'thor', 'hulk'] winner=doom round=4 steps=211"
     },
     {
       "name": "fuzz game 1: ends cleanly",
       "ok": true,
-      "detail": "heroes=['cap', 'iron', 'thor', 'hulk', 'widow'] winner=doom round=5 steps=196"
+      "detail": "heroes=['cap', 'iron', 'thor', 'hulk', 'widow'] winner=doom round=5 steps=238"
     },
     {
       "name": "fuzz game 2: ends cleanly",
       "ok": true,
-      "detail": "heroes=['cap', 'iron', 'thor', 'hulk'] winner=doom round=5 steps=192"
+      "detail": "heroes=['cap', 'iron', 'thor', 'hulk'] winner=doom round=4 steps=208"
     },
     {
       "name": "fuzz game 3: ends cleanly",
       "ok": true,
-      "detail": "heroes=['iron', 'thor', 'hulk', 'widow', 'witch'] winner=doom round=5 steps=248"
+      "detail": "heroes=['iron', 'thor', 'hulk', 'widow', 'witch'] winner=doom round=5 steps=241"
     },
     {
       "name": "fuzz game 4: ends cleanly",
       "ok": true,
-      "detail": "heroes=['cap', 'iron', 'thor', 'hulk'] winner=doom round=5 steps=223"
+      "detail": "heroes=['cap', 'iron', 'thor', 'hulk'] winner=doom round=5 steps=205"
     }
   ],
   "games": [
@@ -107,49 +107,49 @@
       "label": "ipad-human",
       "winner": "doom",
       "round": 5,
-      "actions": 77
+      "actions": 76
     },
     {
       "label": "iphone-heroes-vs-ai-doom",
       "winner": "doom",
-      "round": 5,
-      "actions": 83
+      "round": 4,
+      "actions": 70
     },
     {
       "label": "iphone-doom-vs-ai-heroes",
       "winner": "heroes",
-      "round": 3,
-      "actions": 66
+      "round": 4,
+      "actions": 80
     },
     {
       "label": "fuzz-0",
       "winner": "doom",
-      "round": 5,
-      "actions": 88
+      "round": 4,
+      "actions": 79
     },
     {
       "label": "fuzz-1",
       "winner": "doom",
       "round": 5,
-      "actions": 102
+      "actions": 108
     },
     {
       "label": "fuzz-2",
       "winner": "doom",
-      "round": 5,
-      "actions": 85
+      "round": 4,
+      "actions": 74
     },
     {
       "label": "fuzz-3",
       "winner": "doom",
       "round": 5,
-      "actions": 108
+      "actions": 110
     },
     {
       "label": "fuzz-4",
       "winner": "doom",
       "round": 5,
-      "actions": 88
+      "actions": 84
     }
   ],
   "ult_shot": true,

@@ -1,5 +1,6 @@
 // The parts that change from game to game: difficulty, Doom's mood, his plans, the
 // timeline you land in and the side mission.
+import { STONES } from './data';
 
 export type Level = 'casual' | 'standard' | 'legendary';
 export type LevelDef = {
@@ -24,7 +25,7 @@ export const plans: Record<Plan, { name: string; short: string; text: string }> 
   armor: { name: 'Reinforce', short: 'Stops the next 3 hits', text: 'Absorbs the next player’s first 3 hits.' },
   drain: { name: 'Power drain', short: 'Drains your energy', text: 'Heroes holding 2 or more energy lose 1.' },
   trap: { name: 'Time trap', short: 'Traps a hero', text: 'Traps a hero. They lose a move on their next turn.' },
-  repair: { name: 'Rebuild', short: 'Repairs 5 health', text: 'Repairs 5 health on whatever you hurt most.' },
+  repair: { name: 'Rebuild', short: 'Undoes 5 hits', text: 'Undoes 5 hits on whatever you’ve hit most.' },
   beam: {
     name: 'Midnight beam',
     short: '4 extra minutes',
@@ -57,26 +58,25 @@ export const moods: Record<Mood, { title: string; text: string; weights: Weights
   },
 };
 
-// ---------------------------------------------------------------- engines
+// ---------------------------------------------------------------- the stones
+// Doom has stolen three Infinity Stones, and they hold up his shield. (`engine` is what the code
+// called them before they had a story.) Each does what its name says, for whoever is holding it.
 export type EngineKind = 'clock' | 'siphon' | 'armory';
-export const engineKinds: Record<EngineKind, { name: string; short: string; win: string; left: string }> = {
+export const engineKinds: Record<EngineKind, { name: string; short: string; used: string }> = {
   clock: {
-    name: 'Time engine',
+    name: STONES[0],
     short: '+2 min',
-    win: 'Break it: +2 min',
-    left: 'Leave it: lose 2 min when the shield falls',
+    used: 'He takes 2 of your minutes.',
   },
   siphon: {
-    name: 'Power engine',
+    name: STONES[1],
     short: '+1 energy each',
-    win: 'Break it: everyone +1 energy',
-    left: 'Leave it: you lose your energy when the shield falls',
+    used: 'He takes all your energy.',
   },
   armory: {
-    name: 'Armour engine',
-    short: 'Easiest to break',
-    win: 'Easiest to break',
-    left: 'Leave it: Doom gets 1 more armour plate',
+    name: STONES[2],
+    short: 'Easiest to take',
+    used: 'He makes himself more armour.',
   },
 };
 
@@ -90,8 +90,8 @@ export type Timeline = {
   foil?: number; // Doom's first plans fail
   energy?: number; // everyone starts with this much more
   dice?: number; // extra dice on attacks
-  tough?: number; // engine health multiplier
-  hidden?: boolean; // engine effects stay secret until one breaks
+  tough?: number; // how much harder the stones are to take
+  hidden?: boolean; // you can't tell the stones apart until you take one
   secret?: boolean; // Doom's plans stay secret until the shield breaks
   mercy?: boolean; // a poor roll wins back a minute
   gifts?: boolean; // more presents
@@ -115,14 +115,14 @@ export const timelines: Record<TimelineId, Timeline> = {
   },
   mirror: {
     name: 'Mirror Manhattan',
-    text: 'You can’t tell what an engine does until one breaks. You get 1 more minute.',
+    text: 'You can’t tell the stones apart until you take one. You get 1 more minute.',
     tint: '180deg',
     hidden: true,
     minutes: 1,
   },
   giant: {
     name: 'Giant Manhattan',
-    text: 'Engines are a quarter tougher. Every attack rolls 1 more die.',
+    text: 'The stones are a quarter harder to take. Every attack rolls 1 more die.',
     tint: '-28deg',
     tough: 1.25,
     dice: 1,
@@ -160,6 +160,6 @@ export const questText: Record<QuestId, (goal: number, place: string) => string>
   duo: (n) => (n === 1 ? 'Land a combo' : `Land ${n} combos`),
   block: (n) => `Block ${n} of Doom’s plans`,
   heavy: (n) => `Hit for ${n} or more in one go`,
-  first: (_, place) => `Break the ${place} engine first`,
+  first: (_, which) => `Take the ${which} first`,
   all: () => 'Every hero lands a hit of 4 or more',
 };

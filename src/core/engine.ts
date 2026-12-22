@@ -4,7 +4,7 @@
 
 import { DEFAULT_CONFIG, DIE_FACES, type Config } from './config';
 import {
-  CIVILIAN_SITES, ENGINE_SITES, GAMBITS, GAMBIT_IDS, HEROES, INITIAL_TRACK, LOCATIONS, LOC_IDS, ORDERS,
+  CIVILIAN_SITES, ENGINE_SITES, GAMBITS, GAMBIT_IDS, HEROES, INITIAL_TRACK, LOCATIONS, LOC_IDS, ORDERS, STONES,
 } from './data';
 import { randInt, seedRng, shuffleInPlace } from './rng';
 import type {
@@ -250,23 +250,23 @@ export function checkAction(s: GameState, a: Action): string | null {
   switch (a.type) {
     case 'placeEngines': {
       if (s.phase !== 'setupEngines') return 'Not setting up.';
-      if (!Array.isArray(a.locs) || a.locs.length !== 3) return 'Choose exactly 3 Engine sites.';
-      if (new Set(a.locs).size !== 3) return 'Engine sites must be different.';
-      for (const l of a.locs) if (!ENGINE_SITES.includes(l)) return `${l} is not an Engine site.`;
+      if (!Array.isArray(a.locs) || a.locs.length !== 3) return 'Choose exactly 3 places.';
+      if (new Set(a.locs).size !== 3) return 'One stone in each place.';
+      for (const l of a.locs) if (!ENGINE_SITES.includes(l)) return `He can’t keep a stone at ${LOCATIONS[l]?.name ?? l}.`;
       return null;
     }
     case 'plot': {
       if (s.phase !== 'plot') return 'Not the plot phase.';
-      if (a.placements.length > c.gambitPlacePerRound) return `Place at most ${c.gambitPlacePerRound} Gambits.`;
+      if (a.placements.length > c.gambitPlacePerRound) return `Set at most ${c.gambitPlacePerRound} traps.`;
       const hand = [...s.doom.hand];
       const used = new Set<LocId>();
       for (const p of a.placements) {
         const i = hand.indexOf(p.card);
-        if (i < 0) return 'That Gambit is not in hand.';
+        if (i < 0) return 'You don’t have that trap.';
         hand.splice(i, 1);
         if (!LOCATIONS[p.loc]) return 'Unknown location.';
-        if (p.loc === 'AT') return 'No Gambits at Avengers Tower.';
-        if (used.has(p.loc) || s.gambits.some((g) => g.loc === p.loc)) return 'One Gambit per location.';
+        if (p.loc === 'AT') return 'No traps at Avengers Tower.';
+        if (used.has(p.loc) || s.gambits.some((g) => g.loc === p.loc)) return 'One trap in each place.';
         if (heroesAt(s, p.loc).length) return 'Not where a hero stands.';
         used.add(p.loc);
       }
@@ -316,7 +316,7 @@ function checkHeroAction(s: GameState, a: Action): string | null {
       if (a.target === 'bots') return s.bots[a.loc] > 0 ? null : 'No Doombots there.';
       if (a.target === 'doom') {
         if (s.doom.loc !== a.loc) return 'Doom is not there.';
-        if (!s.doom.unbound) return "Doom's Force Field is up. Destroy 2 Engines first.";
+        if (!s.doom.unbound) return 'Doom’s shield is up. Take 2 stones first.';
         if (guarded(s, a.loc)) return 'Doombots guard Doom. Fight them first.';
         return null;
       }
@@ -325,8 +325,8 @@ function checkHeroAction(s: GameState, a: Action): string | null {
     case 'sabotage': {
       const e = needAP(1);
       if (e) return e;
-      if (!engineAt(s, h.loc)) return 'No working Engine here.';
-      if (guarded(s, h.loc)) return 'Doombots guard this Engine. Fight them first.';
+      if (!engineAt(s, h.loc)) return 'No stone here.';
+      if (guarded(s, h.loc)) return 'Doombots guard this stone. Fight them first.';
       return null;
     }
     case 'rescue': {
@@ -374,7 +374,7 @@ function checkPower(s: GameState, h: HeroState, a: Extract<Action, { type: 'powe
     case 'cap': {
       const any = s.bots[loc] > 0 || LOCATIONS[loc].adj.some((l) => s.bots[l] > 0);
       const doomInRange = s.doom.unbound && (s.doom.loc === loc || adjacent(loc, s.doom.loc));
-      return any || doomInRange ? null : 'No Doombots (or exposed Doom) in range.';
+      return any || doomInRange ? null : 'Nothing in range.';
     }
     case 'iron': {
       const tl = a.loc ?? loc;
@@ -382,9 +382,9 @@ function checkPower(s: GameState, h: HeroState, a: Extract<Action, { type: 'powe
       return checkTarget(s, tl, a.target, false, true);
     }
     case 'thor': {
-      if (a.target === 'bots') return 'Choose an Engine, Doom, or nothing.';
-      if (a.target === 'engine' && !engineAt(s, loc)) return 'No working Engine here.';
-      if (a.target === 'doom' && !(s.doom.loc === loc && s.doom.unbound)) return 'Doom is not exposed here.';
+      if (a.target === 'bots') return 'Choose a stone, Doom, or nothing.';
+      if (a.target === 'engine' && !engineAt(s, loc)) return 'No stone here.';
+      if (a.target === 'doom' && !(s.doom.loc === loc && s.doom.unbound)) return 'You can’t hit Doom here.';
       const reach = h.level === 3 ? [loc, ...LOCATIONS[loc].adj] : [loc];
       if (!reach.some((l) => s.bots[l] > 0) && !a.target) return 'Nothing to strike here.';
       return null;
@@ -392,7 +392,7 @@ function checkPower(s: GameState, h: HeroState, a: Extract<Action, { type: 'powe
     case 'hulk':
       return checkTarget(s, loc, a.target, true, true);
     case 'widow': {
-      if (!engineAt(s, loc)) return 'No working Engine here.';
+      if (!engineAt(s, loc)) return 'No stone here.';
       return null;
     }
     case 'witch': {
@@ -406,14 +406,14 @@ function checkPower(s: GameState, h: HeroState, a: Extract<Action, { type: 'powe
 function checkTarget(s: GameState, loc: LocId, target: string | undefined, ignoreGuard: boolean, engineOk: boolean): string | null {
   if (target === 'bots') return s.bots[loc] > 0 ? null : 'No Doombots there.';
   if (target === 'engine') {
-    if (!engineOk) return 'Cannot target Engines.';
-    if (!engineAt(s, loc)) return 'No working Engine there.';
-    if (!ignoreGuard && guarded(s, loc)) return 'Doombots guard that Engine.';
+    if (!engineOk) return 'That can’t reach a stone.';
+    if (!engineAt(s, loc)) return 'No stone there.';
+    if (!ignoreGuard && guarded(s, loc)) return 'Doombots guard that stone.';
     return null;
   }
   if (target === 'doom') {
     if (s.doom.loc !== loc) return 'Doom is not there.';
-    if (!s.doom.unbound) return "Doom's Force Field is up.";
+    if (!s.doom.unbound) return 'Doom’s shield is up. Take 2 stones first.';
     if (!ignoreGuard && guarded(s, loc)) return 'Doombots guard Doom.';
     return null;
   }
@@ -443,7 +443,7 @@ function checkOrder(s: GameState, a: OrderAction): string | null {
       if (!a.locs.length || a.locs.length > c.deployCount) return `Place 1 to ${c.deployCount} Doombots.`;
       if (a.locs.length > botSupplyLeft(s)) return 'Not enough Doombots left in the supply.';
       const ok = new Set<LocId>([d.loc, 'EMB', ...onlineEngines(s).map((e) => e.loc)]);
-      for (const l of a.locs) if (!ok.has(l)) return 'Deploy at Doom, the Embassy or a working Engine.';
+      for (const l of a.locs) if (!ok.has(l)) return 'Deploy at Doom, the Embassy or one of his stones.';
       return null;
     }
     case 'seize':
@@ -473,8 +473,8 @@ function checkOrder(s: GameState, a: OrderAction): string | null {
     case 'fortify': {
       if (a.mode === 'engine') {
         const e = s.engines.find((x) => x.id === a.engine);
-        if (!e || e.destroyed) return 'No such working Engine.';
-        return e.hp < e.maxHp ? null : 'That Engine is undamaged.';
+        if (!e || e.destroyed) return 'He doesn’t have that stone.';
+        return e.hp < e.maxHp ? null : 'He already has a firm grip on it.';
       }
       if (a.mode === 'heal') return d.hp < d.maxHp ? null : 'Doom is unhurt.';
       return 'Bad mode.';
@@ -649,13 +649,13 @@ function damageEngine(s: GameState, h: HeroState, e: EngineState, raw: number, e
     e.destroyed = true;
     s.stats.engineDestroyedRounds.push(s.round);
     ev.push({ k: 'engineDestroyed', engine: e.id, loc: e.loc });
-    log(s, ev, 'hero', `The Doom Engine at ${LOCATIONS[e.loc].name} is DESTROYED!`);
+    log(s, ev, 'hero', `The heroes take the ${STONES[e.id]}!`);
     addResolve(s, c.engineResolve, 'engine', ev);
     if (!s.doom.unbound && onlineEngines(s).length < c.fieldThreshold) {
       s.doom.unbound = true;
       s.stats.unboundRound = s.round;
       ev.push({ k: 'unbound' });
-      log(s, ev, 'doom', "The Force Field collapses. DOOM UNBOUND! Doom can now be hurt, and he hits harder.");
+      log(s, ev, 'doom', 'Doom’s shield falls. Now you can hurt him, and he hits harder.');
       addEnergy(s, c.unboundBurst, 'unbound', ev);
     }
   }
@@ -764,12 +764,12 @@ function triggerGambit(s: GameState, h: HeroState, loc: LocId, ev: GameEvent[]) 
   if (h.id === 'widow') {
     s.stats.gambitsDisarmed++;
     ev.push({ k: 'gambit', card: g.card, loc, hero: h.id, disarmed: true });
-    log(s, ev, 'hero', `Black Widow uncovers and disarms a Gambit: ${name}.`);
+    log(s, ev, 'hero', `Black Widow uncovers and disarms a trap: ${name}.`);
     return;
   }
   s.stats.gambitsTriggered++;
   ev.push({ k: 'gambit', card: g.card, loc, hero: h.id, disarmed: false });
-  log(s, ev, 'doom', `GAMBIT! ${name} springs on ${HEROES[h.id].name}.`);
+  log(s, ev, 'doom', `TRAP! ${name} springs on ${HEROES[h.id].name}.`);
   const c = cfg();
   switch (g.card) {
     case 'ambush': {
@@ -821,7 +821,7 @@ export function applyAction(s: GameState, a: Action): GameEvent[] {
         s.engines.push({ id: i, loc, hp: c.engineHp[s.numHeroes], maxHp: c.engineHp[s.numHeroes], destroyed: false });
         addBots(s, loc, c.startBotsPerEngine, 'setup', ev);
       });
-      log(s, ev, 'doom', `Doom raises his Engines at ${a.locs.map((l) => LOCATIONS[l].name).join(', ')}.`);
+      log(s, ev, 'doom', `Doom keeps the ${a.locs.map((l, i) => `${STONES[i]} at ${LOCATIONS[l].name}`).join(', the ')}.`);
       startRound(s, ev);
       break;
     }
@@ -832,7 +832,7 @@ export function applyAction(s: GameState, a: Action): GameEvent[] {
         s.gambits.push({ loc: p.loc, card: p.card });
         ev.push({ k: 'gambitPlaced', loc: p.loc });
       }
-      if (a.placements.length) log(s, ev, 'doom', `Doom places ${a.placements.length} secret Gambit${a.placements.length > 1 ? 's' : ''}.`);
+      if (a.placements.length) log(s, ev, 'doom', `Doom sets ${a.placements.length} secret trap${a.placements.length > 1 ? 's' : ''}.`);
       s.plotDone = true;
       s.phase = 'chooseHero';
       break;
@@ -909,8 +909,8 @@ function applyHeroAction(s: GameState, a: Action, ev: GameEvent[]) {
     case 'sabotage': {
       t.ap -= 1;
       const e = engineAt(s, h.loc)!;
-      const r = heroRoll(s, h, heroThwartDice(s, h), 'Sabotage', ev);
-      log(s, ev, 'hero', `${name} sabotages the Engine for ${r.hits}.`);
+      const r = heroRoll(s, h, heroThwartDice(s, h), 'Grab', ev);
+      log(s, ev, 'hero', `${name} loosens the ${STONES[e.id]} by ${r.hits}.`);
       damageEngine(s, h, e, r.hits, ev);
       break;
     }
@@ -1014,7 +1014,7 @@ function applyPower(s: GameState, h: HeroState, a: Extract<Action, { type: 'powe
     case 'widow': {
       const e = engineAt(s, loc)!;
       const r = heroRoll(s, h, heroPowerDice(s, h), def.name, ev);
-      log(s, ev, 'hero', `Black Widow slips past the guards and sabotages for ${r.hits}.`);
+      log(s, ev, 'hero', `Black Widow slips past the guards and loosens the ${STONES[e.id]} by ${r.hits}.`);
       damageEngine(s, h, e, r.hits, ev);
       break;
     }
@@ -1042,7 +1042,7 @@ function applyHitsToTarget(s: GameState, h: HeroState, loc: LocId, target: strin
     log(s, ev, 'hero', `${label}! ${k} Doombot${k === 1 ? '' : 's'} destroyed.`);
   } else if (target === 'engine') {
     const e = engineAt(s, loc)!;
-    log(s, ev, 'hero', `${label}! ${name} hits the Engine for ${hits}.`);
+    log(s, ev, 'hero', `${label}! ${name} loosens the ${STONES[e.id]} by ${hits}.`);
     damageEngine(s, h, e, hits, ev);
   } else {
     log(s, ev, 'hero', `${label}! ${name} hits Doom for ${hits}.`);
@@ -1125,7 +1125,7 @@ function applyOrder(s: GameState, a: OrderAction, ev: GameEvent[]) {
         const amt = Math.min(c.fortifyAmount, e.maxHp - e.hp);
         e.hp += amt;
         ev.push({ k: 'engineRepair', engine: e.id, amount: amt, hp: e.hp });
-        log(s, ev, 'doom', `Fortify: the Engine at ${LOCATIONS[e.loc].name} is repaired by ${amt}.`);
+        log(s, ev, 'doom', `Fortify: Doom tightens his grip on the ${STONES[e.id]} by ${amt}.`);
       } else {
         const amt = Math.min(c.doomHeal, d.maxHp - d.hp);
         d.hp += amt;

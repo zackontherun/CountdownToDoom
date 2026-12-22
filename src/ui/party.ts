@@ -1,6 +1,6 @@
 // Runs Party on screen: plays each step back as a short scene, takes input, and keeps rooms moving.
 import './battle.css';
-import { HEROES, HERO_IDS, LOCATIONS } from '../core/data';
+import { HEROES, HERO_IDS } from '../core/data';
 import { greetings } from '../core/doom';
 import { events as EVENTS } from '../core/events';
 import { focus, hint as hintFor, lessons, type Hint } from '../core/guidance';
@@ -27,7 +27,7 @@ import { pilot, skills } from '../core/pilot';
 import { seedRng } from '../core/rng';
 import { Follower, pack, type Played, type Table } from '../core/table';
 import type { HeroId } from '../core/types';
-import { levels, moods, plans, timelines, type Level, type TimelineId } from '../core/world';
+import { engineKinds, levels, moods, plans, timelines, type Level, type TimelineId } from '../core/world';
 import { Arena } from './arena';
 import { aura } from './aura';
 import { glowOf } from './glow';
@@ -38,6 +38,7 @@ import { FACES, hushMusic, PORTRAIT, safe } from './presentation';
 import { finished, surprise, unlocked } from './record';
 import { connectView, roomView } from './room-view';
 import { sound } from './sound';
+import { allStones, stone, stoneInk } from './stones';
 import {
   asking,
   brag,
@@ -297,12 +298,13 @@ export function partyUI(
       : s.phase === 'end'
         ? []
         : lit('.b-mate', (el) => el.dataset.seat);
-    const engines = [...ui.querySelectorAll<HTMLElement>('.b-engine')].map((el, i) => ({
+    const stones = [...ui.querySelectorAll<HTMLElement>('.b-engine')].map((el, i) => ({
       el,
+      ink: el.style.getPropertyValue('--ink') || '#8fa6b2',
       full: s.phase === 'engines' ? s.engines[i].hp / s.engines[i].max : 0,
     }));
     ui.classList.toggle('gathering', !!s.together);
-    arena.watch($('.g-dial') ?? $('.b-sky'), engines);
+    arena.watch($('.g-dial') ?? $('.b-sky'), stones);
   }
   /** Nothing is moving: hand over to whoever's next. */
   function settle() {
@@ -485,12 +487,14 @@ export function partyUI(
       case 'engine': {
         const at = spot(b.at);
         const el = zone(b.at);
-        if (d.phase === 'engines') d.engines[b.at].hp = 0;
+        const kind = d.phase === 'engines' ? d.engines[b.at].kind : null;
+        const ink = kind ? stoneInk[kind] : '#ffb45c';
+        if (kind) d.engines[b.at].hp = 0;
         else d.rifts[b.at].hp = 0;
         el?.classList.add('boom');
         a.strike.rocks(at, '#4d6a72', 16, 620);
-        a.strike.burst(at, '#ffb45c', 60, 560);
-        a.strike.ring(at, '#ffb45c', 10, 190, 620, 8);
+        a.strike.burst(at, ink, 60, 560);
+        a.strike.ring(at, ink, 10, 190, 620, 8);
         a.wave(at, 1.1);
         a.strike.jolt(17);
         a.blink();
@@ -498,10 +502,10 @@ export function partyUI(
         buzz([20, 40, 80]);
         paint();
         return cut(
-          d.phase === 'engines'
-            ? `<div class="cut-note"><small>${LOCATIONS[d.engines[b.at].loc].name}</small><b>Engine down</b><p>${b.text}</p></div>`
+          kind
+            ? `<div class="cut-note got" style="--ink:${ink}">${stone(kind)}<small>${b.by >= 0 ? `${safe(playerName(d.players[b.by]))} got the` : 'You got the'}</small><b>${engineKinds[kind].name}</b><p>${b.text}</p></div>`
             : `<div class="cut-note"><b>Rift closed</b><p>${b.text}</p></div>`,
-          1250,
+          kind ? 1700 : 1250,
         );
       }
       case 'scene':
@@ -775,7 +779,7 @@ export function partyUI(
         ui.classList.add('shift');
         if (!(await hold(700))) return false;
         paint();
-        const ok = await cut(bigCut('Both engines are gone', 'Shield down', b.sub, [], 'break'), 2500);
+        const ok = await cut(bigCut('You have two stones', 'Shield down', b.sub, [], 'break'), 2500);
         ui.classList.remove('shift');
         return ok;
       }
@@ -934,7 +938,7 @@ export function partyUI(
     sound.up(level);
     return hold(180);
   }
-  /** An engine or the shield breaking lifts everyone who was behind. */
+  /** Taking a stone or breaking the shield lifts everyone who was behind. */
   async function transformAll(b: Scene, d: Party, after: Party): Promise<boolean> {
     const a = arena!;
     const el = $('.b-cut');
@@ -1055,15 +1059,18 @@ export function partyUI(
     if (saved) return settle();
     void intro(s);
   }
-  /** Where you are, what Doom's like tonight, and what to do. */
+  /** What Doom's done and how to stop him, where you are, and what he's like tonight. */
   async function intro(s: Party) {
     busy = true;
     paint();
     const world = timelines[s.setup.timeline];
     const [one, two] = greetings[s.mood];
     sound.slam();
+    const story = `<div class="cut-big story">${allStones()}<small>${levels[s.setup.level].name} · ${s.players.length} heroes</small>
+      <b>Doom stole three Infinity Stones</b><p>At midnight he’ll use them, and nobody gets a tomorrow. Take any two and his shield falls.</p></div>`;
     const ok =
-      (await cut(bigCut(`${levels[s.setup.level].name} · ${s.players.length} heroes`, world.name, world.text, s.players.map((_, i) => i), 'open'), 3000)) &&
+      (await cut(story, 4200)) &&
+      (s.setup.timeline === 'home' || (await cut(bigCut('Tonight you’re in', world.name, world.text, s.players.map((_, i) => i), 'open'), 3000))) &&
       (doomSays(one), await aside(`<div class="cut-doom"><small>Doom tonight</small><b>${moods[s.mood].title}</b><p>${moods[s.mood].text}</p></div>`, 2300));
     if (!ok) return;
     busy = false;
@@ -1079,7 +1086,7 @@ export function partyUI(
       unmount();
       deps.title();
       deps.dialog(`<div class="post-scene"><small class="b-tag">Practice done</small><h2>You’re ready</h2>
-        <p>Break two engines, smash his armour, then finish him together. Help each other’s rolls. That’s how you win.</p>
+        <p>Take two stones, smash his armour, then finish him together. Help each other’s rolls. That’s how you win.</p>
         <button class="b-gold" data-p="phones">Play on your phones</button><button class="b-text" data-p="shared">Share one screen</button><button class="b-text" data-m="close">Later</button></div>`);
       return;
     }

@@ -4,7 +4,7 @@ import { art, cinematic, icon, installMusic, musicButton, sparks } from './prese
 import { savedParty, partyUI, guide } from './party';
 import { aiChooseAction } from '../core/ai';
 import { DEFAULT_CONFIG } from '../core/config';
-import { ENGINE_SITES, GAMBITS, HEROES, HERO_IDS, LOCATIONS, LOC_IDS, NAMES, ORDERS } from '../core/data';
+import { ENGINE_SITES, GAMBITS, HEROES, HERO_IDS, LOCATIONS, LOC_IDS, NAMES, ORDERS, STONES } from '../core/data';
 import {
   adjacent, applyAction, botSupplyLeft, cfg, checkAction, checkInvariants, clockTickAmount, heroStat, levelTitle, xpToNext, cloneState, createGame, doomAttackDice,
   doomBoltDice, doomIncome, engineAt, heroById, heroFightDice, heroPowerDice, heroThwartDice, heroesAt, moveCost,
@@ -16,6 +16,7 @@ import type {
 import { createBoard, type BoardView, type Highlight } from './board';
 import { frontDoor, incoming } from './door';
 import { me } from './me';
+import { allStones, stone, stoneKinds } from './stones';
 import { banner, setSound, sfx, showRoll, skipAnimations, toast, unlockAudio, type Speed } from './fx';
 
 // ---------------------------------------------------------------- storage
@@ -199,7 +200,7 @@ function renderTitle() {
       <h1 class="movie-title" aria-label="Countdown to Doom">
         <span>COUNTDOWN</span><em>TO</em><strong>DOOM</strong>
       </h1>
-      <p class="motto">Destroy 2 engines. Beat Doom before midnight.</p>
+      <p class="motto">He stole three Infinity Stones. You have until midnight.</p>
       <div class="mode-list">
         ${quick?`<button class="resume" data-t="party-continue">${icon('play')} Resume Party · Round ${Math.floor(quick.turn/quick.players.length)+1}</button>`:''}
         ${canContinue ? `<button class="resume" data-t="continue">${icon('play')} Resume Classic · Round ${saved!.round}</button>` : ''}
@@ -254,7 +255,7 @@ function renderSetup() {
         <h2>Classic</h2>
         <button class="btn small" data-s="demo">AI demo</button>
       </div>
-      <p class="muted">One shared screen. Move around Manhattan to destroy two engines and defeat Doom. Doom wins if the clock fills.</p>
+      <p class="muted">The full board game on one shared screen. One of you can play Doom. He has three stolen Infinity Stones: take two, then take him down before midnight.</p>
       <h3>1 · Pick 4 or 5 heroes <span class="count ${ok ? 'ok' : ''}">${n} picked</span></h3>
       <div class="hero-pick">
         ${HERO_IDS.map((id) => {
@@ -264,7 +265,7 @@ function renderSetup() {
             <div class="pick-top"><span class="portrait power-tile"></span>
               <div><div class="pick-name">${d.name}</div><div class="pick-role">${d.role}</div></div>
               <span class="pick-check">${on ? '✓' : ''}</span></div>
-            <div class="pick-stats"><span>Health ${d.hp}</span><span>Fight ${d.fight}</span><span>Thwart ${d.thwart}</span></div>
+            <div class="pick-stats"><span>Health ${d.hp}</span><span>Fight ${d.fight}</span><span>Grab ${d.thwart}</span></div>
             <div class="pick-power"><b>${d.power.name}</b> · ${d.passives.map((p) => p.name).join(' · ')}</div>
             <div class="pick-ult">Levels up to <b>${esc(d.levels[1].title)}</b></div>
             ${on ? `<div class="seat-toggle ${st.seats[id] === 'ai' ? 'ai' : ''}" data-s="seat" data-hero="${id}" role="button" tabindex="0">${st.seats[id] === 'ai' ? 'AI plays this hero' : 'A player'} <small>· tap to switch</small></div>` : ''}
@@ -276,7 +277,7 @@ function renderSetup() {
         <button class="seg-b ${st.doom === 'human' ? 'on' : ''}" data-s="doom" data-v="human">A player (the classic)</button>
         <button class="seg-b ${st.doom === 'ai' ? 'on' : ''}" data-s="doom" data-v="ai">AI Doom (co-op)</button>
       </div>
-      <h3>3 · Doomsday at</h3>
+      <h3>3 · How far off is midnight?</h3>
       <div class="seg" role="radiogroup">
         <button class="seg-b ${st.difficulty === 'easy' ? 'on' : ''}" data-s="diff" data-v="easy">${CLOCK_FOR.easy} · easier for heroes</button>
         <button class="seg-b ${st.difficulty === 'normal' ? 'on' : ''}" data-s="diff" data-v="normal">${CLOCK_FOR.normal} · standard</button>
@@ -324,6 +325,24 @@ elSetup.addEventListener('click', (e) => {
   renderSetup();
 });
 
+/** Why everyone's fighting, before anybody has to choose anything. The computer waits until it's been read. */
+let read = Promise.resolve();
+let doneReading = () => {};
+function openStory(s: GameState) {
+  read = new Promise((go) => (doneReading = go));
+  const heroes = anyHumanHero(s);
+  const doom = s.seats.doom === 'human';
+  const both = heroes && doom;
+  openModal(`<div class="story-card">${allStones()}
+    <h2>Doom stole three Infinity Stones</h2>
+    <p>At midnight he’ll use them, and nobody gets a tomorrow.</p>
+    <div class="sides">
+      ${heroes ? `<p class="for-heroes"><b>${both ? 'Heroes' : 'You’re the Avengers'}</b>The stones hold up his shield. Take any two and it falls. Then you can hurt him.</p>` : ''}
+      ${doom ? `<p class="for-doom"><b>${both ? 'Doom' : 'You’re Doom'}</b>Guard your stones, set traps and slow them down. If the clock runs out, you win.</p>` : ''}
+    </div>
+    <button class="btn primary" data-m="close">Start</button></div>`);
+}
+
 function startNewGame(st: SetupChoice) {
   const seed = (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0;
   const s = createGame({
@@ -332,6 +351,7 @@ function startNewGame(st: SetupChoice) {
     seats: { doom: st.doom, heroes: Object.fromEntries(st.heroes.map((h) => [h, st.seats[h] ?? 'human'])) },
     clockMax: CLOCK_FOR[st.difficulty],
   });
+  if (!isDemo(s)) openStory(s);
   startFromState(s);
 }
 
@@ -426,6 +446,7 @@ async function runAI() {
   try {
     while (app.s && app.s.phase !== 'gameOver' && app.gen === gen && isAITurn(app.s)) {
       renderGame();
+      await read;
       await sleep(aiDelay());
       if (!app.s || app.gen !== gen || !isAITurn(app.s)) break;
       const s = app.s;
@@ -638,11 +659,11 @@ async function playEvents(prev: GameState, events: GameEvent[]) {
         renderView();
         board.pulse(e.loc, 'hero');
         sfx('boom');
-        await banner(elBanner, 'ENGINE DESTROYED!', `${LN(e.loc)} goes dark · +${cfg().engineResolve} Resolve`, 'hero', sp);
+        await banner(elBanner, `${stone(stoneKinds[e.engine])}${STONES[e.engine].toUpperCase()} TAKEN!`, `The clock slows down · +${cfg().engineResolve} Resolve`, 'hero', sp);
         break;
       case 'unbound':
         renderView();
-        await cinematic(elBanner, 'break', 'Shield shattered', 'Doom is vulnerable. He hits harder and gains more energy.', sp);
+        await cinematic(elBanner, 'break', 'His shield is down', 'Now you can hurt him. He’ll hit back harder, too.', sp);
         break;
       case 'ko':
         renderView();
@@ -792,11 +813,11 @@ function renderHud(d: GameState) {
     </div>
     <div class="hud-block doom">
       <div class="doom-line"><span class="doom-name">Doctor Doom</span>
-        <span class="chip ${d.doom.unbound ? 'unbound' : 'field'}">${d.doom.unbound ? 'Unbound: can be hurt' : d.engines.length ? `Shield · ${online-1} more engine${online===2?'':'s'}` : 'Placing Engines…'}</span></div>
+        <span class="chip ${d.doom.unbound ? 'unbound' : 'field'}">${d.doom.unbound ? 'Shield down: hit him' : d.engines.length ? `Shield up · take ${online - 1} stone${online === 2 ? '' : 's'}` : 'Placing his stones…'}</span></div>
       <div class="bar doom-bar"><div style="width:${doomPct}%"></div><span>${d.doom.hp}/${d.doom.maxHp}</span></div>
-      <div class="doom-energy"><b>${d.doom.energy}</b> energy · ${d.doom.rise ? `<b class="risen">Risen ${d.doom.rise}/${cfg().doomRiseAt.length}</b>` : `Rises at Clock ${cfg().doomRiseAt.join(' & ')}`}</div>
+      <div class="doom-energy"><b>${d.doom.energy}</b> energy · ${d.doom.rise ? `<b class="risen">Risen ${d.doom.rise}/${cfg().doomRiseAt.length}</b>` : `Stronger at ${cfg().doomRiseAt[0]}`}</div>
     </div>
-    <div class="hud-block resolve" title="Team Resolve: earned by rescues and Engines, spent on powers and boosts"><div class="hud-k">Resolve</div><div class="hud-v">★ ${d.resolve}</div></div>
+    <div class="hud-block resolve" title="Team Resolve: earned by rescuing people and taking stones, spent on powers and boosts"><div class="hud-k">Resolve</div><div class="hud-v">★ ${d.resolve}</div></div>
     <button class="hud-menu btn ghost" data-a="menu" aria-label="Menu">☰</button>`;
 }
 
@@ -859,7 +880,7 @@ function renderPanel() {
   const showTrack = !(s.phase === 'doomTurn' && s.seats.doom === 'human' && !app.busy) && s.phase !== 'gameOver';
   elPanel.innerHTML = `<div class="panel-main">${main}</div>
     ${heroStrip(current())}
-    ${showTrack ? `<div class="sub-h">Doom's Command Track <small>cost = slot · used orders slide to the end</small></div>${trackStrip(current(), false)}` : ''}
+    ${showTrack ? `<div class="sub-h">Doom's orders <small>cost = slot · used orders slide to the end</small></div>${trackStrip(current(), false)}` : ''}
     ${logBlock(s)}`;
 }
 
@@ -876,15 +897,16 @@ function watchingPanel(s: GameState, text?: string): string {
   return `<div class="turn-banner ${tone}">${esc(who)}</div><p class="muted center">Tap the dice or banners to skip ahead.</p>`;
 }
 
+const stoneAt = (s: GameState, loc: LocId) => STONES[engineAt(s, loc)?.id ?? 0];
 function enginePanel(s: GameState): string {
   const p = app.pending.kind === 'engines' ? app.pending : { kind: 'engines' as const, picks: [] as LocId[] };
-  return `<div class="turn-banner doom">DOOM: RAISE YOUR ENGINES</div>
-    <p>Choose <b>3</b> of the 6 glowing sites. Each Engine powers your Force Field and ticks the Doom Clock +1 every round. Spread them out to stretch the heroes.</p>
-    <div class="chips">${p.picks.map((l) => `<span class="chip doomchip">${LN(l)}</span>`).join('') || '<span class="muted">Tap sites on the map…</span>'}</div>
+  return `<div class="turn-banner doom">DOOM: PLACE YOUR STONES</div>
+    <p>Tap <b>3</b> of the glowing places, one for each stone. The heroes will come for them. If they take two, your shield falls. Every stone you keep also speeds up the clock.</p>
+    <div class="stone-slots">${stoneKinds.map((k, i) => `<div class="${p.picks[i] ? 'set' : ''}">${stone(k)}<b>${STONES[i]}</b><small>${p.picks[i] ? LN(p.picks[i]) : i === p.picks.length ? 'Tap a place' : ' '}</small></div>`).join('')}</div>
     <div class="row">
       <button class="btn" data-a="eng-random">Random</button>
       <button class="btn" data-a="eng-clear" ${p.picks.length ? '' : 'disabled'}>Clear</button>
-      <button class="btn doom-btn" data-a="eng-ok" ${p.picks.length === 3 ? '' : 'disabled'}>Raise Engines</button>
+      <button class="btn doom-btn" data-a="eng-ok" ${p.picks.length === 3 ? '' : 'disabled'}>Done</button>
     </div>`;
 }
 
@@ -904,21 +926,21 @@ function plotPanel(s: GameState): string {
     if (i >= 0) taken.push(i);
   }
   taken.forEach((i) => used.set(i, true));
-  return `<div class="turn-banner doom">DOOM'S SECRET PLOT</div>
-    <p>Place up to <b>${max}</b> Gambits face-down. A hero who moves onto one springs it. Not on Avengers Tower, or where a hero stands. Decoys bluff.</p>
+  return `<div class="turn-banner doom">DOOM: SET YOUR TRAPS</div>
+    <p>Hide up to <b>${max}</b> traps on the map. A hero who walks into one sets it off. They can see where a trap is, but not what it does.</p>
     <div class="hand">${hand
       .map((c, i) => `<button class="gcard ${p.card === i ? 'on' : ''} ${used.get(i) ? 'used' : ''}" data-a="plot-card" data-i="${i}" ${used.get(i) || p.picks.length >= max ? 'disabled' : ''}>
         <b>${GAMBITS[c].name}</b><span>${GAMBITS[c].text}</span></button>`)
       .join('')}</div>
     ${p.card !== null ? `<p class="hint">Now tap a location on the map for <b>${GAMBITS[hand[p.card]].name}</b>.</p>` : ''}
     <div class="chips">${p.picks.map((x, i) => `<button class="chip doomchip" data-a="plot-remove" data-i="${i}">${GAMBITS[x.card].name} → ${LN(x.loc)} ✕</button>`).join('')}</div>
-    <div class="row"><button class="btn doom-btn" data-a="plot-done">${p.picks.length ? 'Done plotting' : 'Place nothing this round'}</button></div>`;
+    <div class="row"><button class="btn doom-btn" data-a="plot-done">${p.picks.length ? 'Done' : 'No traps this round'}</button></div>`;
 }
 
 function choosePanel(s: GameState): string {
   const left = s.heroes.filter((h) => !h.acted);
   return `<div class="turn-banner hero">HEROES: WHO GOES NEXT?</div>
-    <p class="muted">${s.round===1?'Fly to an engine, clear its guards, then sabotage it. Break two engines to expose Doom.':s.doom.unbound?'Doom is vulnerable. Rally together and strike before midnight.':'Choose a fresh hero to take two actions. Doom responds after each turn.'}</p>
+    <p class="muted">${s.round===1?'Fly to one of Doom’s stones, clear the Doombots guarding it, then grab it. Take two and his shield falls.':s.doom.unbound?'His shield is down. Get to Doom and hit him before midnight.':'Choose a fresh hero to take two actions. Doom responds after each turn.'}</p>
     <div class="choose">${left
       .map((h) => {
         const d = HEROES[h.id];
@@ -952,7 +974,7 @@ function powerOptions(s: GameState, h: HeroState): Opt[] {
   const tryAdd = (label: string, a: Action, loc?: LocId) => {
     if (!checkAction(s, a)) out.push({ label, a, loc });
   };
-  const tl = (t: FightTarget, l: LocId) => (t === 'bots' ? `${s.bots[l]} Doombots at ${LN(l)}` : t === 'engine' ? `Engine at ${LN(l)}` : `DOOM at ${LN(l)}`);
+  const tl = (t: FightTarget, l: LocId) => (t === 'bots' ? `${s.bots[l]} Doombots at ${LN(l)}` : t === 'engine' ? `${stoneAt(s, l)} at ${LN(l)}` : `DOOM at ${LN(l)}`);
   switch (h.id) {
     case 'iron':
       for (const l of [h.loc, ...LOCATIONS[h.loc].adj]) for (const t of ['bots', 'engine', 'doom'] as FightTarget[]) tryAdd(tl(t, l), { type: 'power', loc: l, target: t }, l);
@@ -961,7 +983,7 @@ function powerOptions(s: GameState, h: HeroState): Opt[] {
       for (const t of ['bots', 'engine', 'doom'] as FightTarget[]) tryAdd(tl(t, h.loc), { type: 'power', loc: h.loc, target: t }, h.loc);
       break;
     case 'thor':
-      tryAdd(`Blast the Doombots, then ${h.level===3?3:2} damage to the Engine here`, { type: 'power', target: 'engine' }, h.loc);
+      tryAdd(`Blast the Doombots, then ${h.level===3?3:2} hits on the stone here`, { type: 'power', target: 'engine' }, h.loc);
       tryAdd(`Blast the Doombots, then ${h.level===3?3:2} damage to DOOM`, { type: 'power', target: 'doom' }, h.loc);
       tryAdd('Just blast the Doombots', { type: 'power' }, h.loc);
       break;
@@ -995,7 +1017,7 @@ function heroPanel(s: GameState): string {
   if (p.kind === 'move') {
     const targets = moveTargets(s, h).filter((l) => !checkAction(s, { type: 'move', to: l }));
     return `${header}<div class="pick-h">Move where? <small>${h.loc === 'AT' ? 'Quinjet: anywhere' : `up to ${moveRange(h)} spaces`} · tap the map</small></div>
-      <div class="opts">${targets.map((l) => `<button class="opt" data-a="do" data-act="${attr({ type: 'move', to: l })}">${LN(l)}${s.gambits.some((g) => g.loc === l) ? ' <span class="warn">? Gambit</span>' : ''}</button>`).join('')}</div>
+      <div class="opts">${targets.map((l) => `<button class="opt" data-a="do" data-act="${attr({ type: 'move', to: l })}">${LN(l)}${s.gambits.some((g) => g.loc === l) ? ' <span class="warn">? Trap</span>' : ''}</button>`).join('')}</div>
       <button class="btn ghost" data-a="cancel">Cancel</button>`;
   }
   if (p.kind === 'fight') {
@@ -1030,7 +1052,7 @@ function heroPanel(s: GameState): string {
     <div class="acts">
       ${btn('Move', h.loc === 'AT' ? 'Quinjet anywhere' : `up to ${moveRange(h)} spaces${mc === 0 ? ' · free' : ''}`, 'data-a="mode" data-mode="move"', moveOk ? null : t.ap < 1 ? 'No actions left.' : 'Nowhere to go.')}
       ${btn('Fight', `${heroFightDice(s, h)} dice${h.id === 'iron' ? ' · reach 1' : ''}`, 'data-a="mode" data-mode="fight"', fightWhy)}
-      ${btn('Sabotage', eng ? `${heroThwartDice(s, h)} dice · Engine ${eng.hp}/${eng.maxHp}` : 'needs an Engine', `data-a="do" data-act="${attr({ type: 'sabotage' })}"`, sab)}
+      ${btn(eng ? 'Grab the stone' : 'Grab', eng ? `${heroThwartDice(s, h)} dice · ${eng.hp} hit${eng.hp === 1 ? '' : 's'} to go` : 'no stone here', `data-a="do" data-act="${attr({ type: 'sabotage' })}"`, sab)}
       ${btn('Rescue', s.civilians[h.loc] ? `save ${Math.min(c.rescuePerAction, s.civilians[h.loc])} · +Resolve` : 'no civilians here', `data-a="do" data-act="${attr({ type: 'rescue' })}"`, res)}
       ${btn('Recover', `+${h.loc === 'AT' ? c.recoverHealHQ : c.recoverHeal} health`, `data-a="do" data-act="${attr({ type: 'recover' })}"`, rec)}
       ${btn(d.power.name, `power · 1 action + ${c.powerResolveCost}★`, 'data-a="mode" data-mode="power"', powWhy, 'power')}
@@ -1089,7 +1111,7 @@ function doomPanel(s: GameState): string {
     const last = s.log.slice().reverse().find((l) => l.side === 'hero');
     return `${header}
       ${last ? `<p class="muted">Last: ${esc(last.text)}</p>` : ''}
-      <div class="sub-h">Your Command Track <small>an order costs its slot; once used it slides to the end</small></div>
+      <div class="sub-h">Your orders <small>an order costs its slot; once used it slides to the end</small></div>
       ${trackStrip(s, true)}
       <div class="row"><button class="btn" data-a="pass">Pass (keep energy · max ${cfg().energyCap})</button></div>
       <p class="hint">Income next round: +${doomIncome(s)} energy. Clock ticks +${clockTickAmount(s)}.</p>`;
@@ -1154,9 +1176,9 @@ function doomPanel(s: GameState): string {
     }
     case 'fortify': {
       const dmg = onlineEngines(s).filter((e) => e.hp < e.maxHp);
-      body = `<div class="opts">${dmg.map((e) => `<button class="opt" data-a="do" data-act="${attr({ type: 'order', order: 'fortify', mode: 'engine', engine: e.id })}">Repair Engine at ${LN(e.loc)} (${e.hp}/${e.maxHp})</button>`).join('')}
+      body = `<div class="opts">${dmg.map((e) => `<button class="opt" data-a="do" data-act="${attr({ type: 'order', order: 'fortify', mode: 'engine', engine: e.id })}">Tighten your grip on the ${STONES[e.id]} (${e.hp}/${e.maxHp})</button>`).join('')}
         ${s.doom.hp < s.doom.maxHp ? `<button class="opt" data-a="do" data-act="${attr({ type: 'order', order: 'fortify', mode: 'heal' })}">Heal Doom +${cfg().doomHeal} (${s.doom.hp}/${s.doom.maxHp})</button>` : ''}</div>
-        ${!dmg.length && s.doom.hp >= s.doom.maxHp ? '<p class="warn">Nothing to repair.</p>' : ''}`;
+        ${!dmg.length && s.doom.hp >= s.doom.maxHp ? '<p class="warn">Nothing needs it.</p>' : ''}`;
       break;
     }
     case 'accelerate':
@@ -1164,7 +1186,7 @@ function doomPanel(s: GameState): string {
       break;
   }
   return `${header}<div class="order-head"><span class="cost">${cost}</span>${oIcon(o.id)}<b>${o.name}</b></div><p class="muted">${o.text}</p>${body}
-    <button class="btn ghost" data-a="cancel">← Back to the track</button>`;
+    <button class="btn ghost" data-a="cancel">← Back to your orders</button>`;
 }
 
 function resultsPanel(s: GameState): string {
@@ -1177,11 +1199,11 @@ function resultsPanel(s: GameState): string {
       <tr><td>Rounds played</td><td>${s.round}</td></tr>
       <tr><td>Doom Clock</td><td>${s.clock} / ${s.clockMax}</td></tr>
       <tr><td>Doom's health</td><td>${s.doom.hp} / ${s.doom.maxHp}</td></tr>
-      <tr><td>Engines destroyed</td><td>${s.engines.filter((e) => e.destroyed).length} of 3</td></tr>
+      <tr><td>Stones taken</td><td>${s.engines.filter((e) => e.destroyed).length} of 3</td></tr>
       <tr><td>Civilians rescued / captured</td><td>${s.stats.civiliansRescued} / ${s.stats.civiliansCaptured}</td></tr>
       <tr><td>Heroes knocked out</td><td>${s.heroes.reduce((a, h) => a + h.kos, 0)}</td></tr>
-      <tr><td>Gambits sprung / disarmed</td><td>${s.stats.gambitsTriggered} / ${s.stats.gambitsDisarmed}</td></tr>
-      <tr><td>MVP hero</td><td>${HN(mvp.id)} <small>(${mvp.dmgDoom} to Doom, ${mvp.dmgEngines} to Engines, ${mvp.rescued} saved)</small></td></tr>
+      <tr><td>Traps sprung / disarmed</td><td>${s.stats.gambitsTriggered} / ${s.stats.gambitsDisarmed}</td></tr>
+      <tr><td>MVP hero</td><td>${HN(mvp.id)} <small>(${mvp.dmgDoom} to Doom, ${mvp.dmgEngines} on stones, ${mvp.rescued} saved)</small></td></tr>
       <tr><td>Doom's favourite order</td><td>${fav && fav[1] ? `${ORDERS[fav[0] as OrderId].name} ×${fav[1]}` : '—'}</td></tr>
     </table>
     <div class="row"><button class="btn primary" data-a="again">Play again</button><button class="btn" data-a="newsetup">New setup</button><button class="btn ghost" data-a="title">Title</button></div>`;
@@ -1197,7 +1219,7 @@ function renderCover() {
   if (app.privacy === 'cover') {
     elCover.hidden = false;
     elCover.innerHTML = `<div class="cover-card">${ICON_EYE_OFF}<h2>HEROES, LOOK AWAY</h2>
-      <p>Doom is about to place secret Gambits on the map.</p><button class="btn doom-btn big" data-c="reveal">I'm Doom: show my plans</button></div>`;
+      <p>Doom is about to set his traps.</p><button class="btn doom-btn big" data-c="reveal">I'm Doom: show my plans</button></div>`;
   } else if (app.privacy === 'handback') {
     elCover.hidden = false;
     elCover.innerHTML = `<div class="cover-card">${ICON_CHECK}<h2>PLANS LOCKED IN</h2>
@@ -1223,7 +1245,7 @@ function onBoardTap(loc: LocId) {
   if (!s || app.busy || app.aiRunning) return;
   const p = app.pending;
   if (p.kind === 'engines') {
-    if (!ENGINE_SITES.includes(loc)) return say(`${LN(loc)} is not an Engine site.`);
+    if (!ENGINE_SITES.includes(loc)) return say(`You can’t keep a stone at ${LN(loc)}.`);
     p.picks = p.picks.includes(loc) ? p.picks.filter((x) => x !== loc) : p.picks.length < 3 ? [...p.picks, loc] : p.picks;
     sfx('click');
     renderGame();
@@ -1231,8 +1253,8 @@ function onBoardTap(loc: LocId) {
     return;
   }
   if (p.kind === 'plot' && app.privacy === 'plot') {
-    if (p.card === null) return say('Pick a Gambit card first.');
-    if (!plotTargets(s, p).includes(loc)) return say('Not there: no heroes, no Tower, one Gambit per place.');
+    if (p.card === null) return say('Pick a trap first.');
+    if (!plotTargets(s, p).includes(loc)) return say('Not there: no heroes, no Tower, one trap per place.');
     p.picks.push({ card: s.doom.hand[p.card], loc });
     p.card = null;
     sfx('click');
@@ -1272,11 +1294,11 @@ function onBoardTap(loc: LocId) {
   // default: describe the location
   const parts: string[] = [];
   const e = s.engines.find((x) => x.loc === loc);
-  if (e) parts.push(e.destroyed ? 'wrecked Engine' : `Engine ${e.hp}/${e.maxHp}`);
+  if (e) parts.push(e.destroyed ? `the ${STONES[e.id]} was here` : `${STONES[e.id]}, ${e.hp} to go`);
   if (s.doom.loc === loc) parts.push('DOOM');
   if (s.bots[loc]) parts.push(`${s.bots[loc]} Doombot${s.bots[loc] > 1 ? 's' : ''}`);
   if (s.civilians[loc]) parts.push(`${s.civilians[loc]} civilian${s.civilians[loc] > 1 ? 's' : ''}`);
-  if (s.gambits.some((g) => g.loc === loc)) parts.push('a face-down Gambit');
+  if (s.gambits.some((g) => g.loc === loc)) parts.push('a hidden trap');
   const hs = heroesAt(s, loc).map((h) => HEROES[h.id].initials);
   if (hs.length) parts.push(hs.join(', '));
   say(`${LN(loc)}: ${parts.join(' · ') || 'quiet'}. ${LOCATIONS[loc].note}`);
@@ -1433,6 +1455,7 @@ function openModal(html: string) {
   elModal.querySelector<HTMLElement>('.modal-x')?.focus({preventScroll:true});
 }
 function closeModal() {
+  doneReading();
   elModal.hidden = true;
   elModal.innerHTML = '';
 }
@@ -1502,7 +1525,7 @@ function openHeroCard(id: HeroId) {
   const h = s?.heroes.find((x) => x.id === id);
   openModal(`<div class="hero-card" style="--hc:${d.color}">
     <div class="hc-top"><span class="token big" style="background:${d.color}">${d.initials}</span><div><h2>${d.name}</h2><div class="pick-role">${d.role}</div></div></div>
-    <div class="pick-stats"><span>Health ${h ? `${h.hp}/${h.maxHp}` : d.hp}</span><span>Fight ${heroStat(h ?? { id }, 'fight')}</span><span>Thwart ${heroStat(h ?? { id }, 'thwart')}</span><span>Move ${heroStat(h ?? { id }, 'move')}</span></div>
+    <div class="pick-stats"><span>Health ${h ? `${h.hp}/${h.maxHp}` : d.hp}</span><span>Fight ${heroStat(h ?? { id }, 'fight')}</span><span>Grab ${heroStat(h ?? { id }, 'thwart')}</span><span>Move ${heroStat(h ?? { id }, 'move')}</span></div>
     ${h ? `<p class="hh-xp">${xpLine(h)}</p>` : ''}
     ${d.passives.map((p) => `<p><b>${p.name}.</b> ${p.text}</p>`).join('')}
     <p class="power-line"><b>Power: ${d.power.name}</b> <small>(1 action + 1 Resolve, once per turn)</small><br>${d.power.text}</p>
@@ -1510,7 +1533,7 @@ function openHeroCard(id: HeroId) {
       <div class="step ${!h || h.level >= 1 ? 'got' : ''}"><span class="lvl l1">Lv 1</span> <b>${d.name}</b><br><small>Start of the game</small></div>
       ${d.levels.map((L, i) => `<div class="step ${h && h.level >= i + 2 ? 'got' : ''}"><span class="lvl l${i + 2}">Lv ${i + 2}</span> <b>${esc(L.title)}</b> <small>at ${cfg().xpLevels[i]} XP</small><br>${esc(L.text)}</div>`).join('')}
     </div>
-    ${h ? `<p class="muted">This game: ${h.dmgDoom} damage to Doom · ${h.dmgEngines} to Engines · ${h.botsDestroyed} Doombots · ${h.rescued} rescued · ${h.kos} KOs</p>` : ''}
+    ${h ? `<p class="muted">This game: ${h.dmgDoom} damage to Doom · ${h.dmgEngines} on stones · ${h.botsDestroyed} Doombots · ${h.rescued} rescued · ${h.kos} KOs</p>` : ''}
   </div>`);
 }
 
@@ -1519,47 +1542,47 @@ function openRules() {
   openModal(`<div class="rules">
   <h2>How to play</h2>
   <p class="lead">4–5 heroes against one Doctor Doom. Everyone shares one screen. Doom is played by one person (or the AI).</p>
+  <div class="rules-stones">${allStones()}<p>Doom has stolen three Infinity Stones. At midnight he uses them, and nobody gets a tomorrow.</p></div>
   <h3>How each side wins</h3>
   <ul>
-    <li><b>Heroes</b> win by bringing Doom's health to 0.</li>
-    <li><b>Doom</b> wins when the <b>Doom Clock</b> reaches Doomsday (27 by default).</li>
-    <li>Doom's <b>Force Field</b> makes him untouchable until the heroes destroy <b>2 of his 3 Doom Engines</b>. Then he is <b>UNBOUND</b>: he can be hurt, but he hits harder and gains more energy.</li>
+    <li><b>Heroes:</b> the stones hold up Doom's shield. Take <b>any 2 of the 3</b> and it falls. Then you can hurt him (and he hits harder). Bring his health to 0 to win.</li>
+    <li><b>Doom:</b> hold on to your stones and run down the clock. You win when it reaches midnight (27 by default).</li>
   </ul>
   <h3>A round</h3>
   <ol>
-    <li>The Clock ticks: +${c.clockBase}, plus ${c.clockPerEngine} per working Engine.</li>
-    <li>Doom gains energy and secretly places up to ${c.gambitPlacePerRound} <b>Gambits</b> face-down. Heroes look away.</li>
+    <li>The Clock ticks: +${c.clockBase}, plus ${c.clockPerEngine} for each stone Doom still has.</li>
+    <li>Doom gains energy and secretly sets up to ${c.gambitPlacePerRound} <b>traps</b>. Heroes look away.</li>
     <li>The heroes choose who goes next. That hero takes a turn (2 actions), then <b>Doom answers with one order</b>. Repeat until every hero has gone.</li>
     <li>End of round: wherever Doombots stand with civilians, they capture one (+1 Clock each). ${c.newCiviliansPerRound} new civilians appear.</li>
   </ol>
   <h3>Hero actions (2 per turn)</h3>
   <ul>
     <li><b>Move</b> up to 2 spaces. From Avengers Tower, the Quinjet goes anywhere.</li>
-    <li><b>Fight</b>: roll your Fight dice at Doombots (each hit destroys one) or at an exposed Doom.</li>
-    <li><b>Sabotage</b>: roll your Thwart dice at an Engine where you stand.</li>
+    <li><b>Fight</b>: roll your Fight dice at Doombots (each hit destroys one) or at Doom once his shield is down.</li>
+    <li><b>Grab</b>: roll your Grab dice at a stone where you stand. Each hit loosens it. When it’s down to 0, it’s yours.</li>
     <li><b>Rescue</b> up to ${c.rescuePerAction} civilians where you stand (+1 Resolve each).</li>
     <li><b>Recover</b> ${c.recoverHeal} health (${c.recoverHealHQ} at Avengers Tower).</li>
     <li><b>Power</b>: your hero's special move. Costs 1 action + ${c.powerResolveCost} Resolve, once per turn.</li>
   </ul>
-  <p><b>Guarded:</b> where Doombots stand, you can't Sabotage, Rescue or hit Doom until you clear them. Hulk Smash and Black Widow's Infiltrate ignore this.</p>
+  <p><b>Guarded:</b> where Doombots stand, you can't Grab, Rescue or hit Doom until you clear them. Hulk Smash and Black Widow's Infiltrate ignore this.</p>
   <p><b>Dice:</b> each die is blank (2 faces), <b>HIT</b> (3 faces) or <b>POW</b> = 2 hits (1 face).</p>
   <h3>Levelling up</h3>
-  <p>Heroes earn XP for doing hero things, at most once per kind per action: +${c.xpBots} for destroying Doombots, +${c.xpEngineHit} for damaging an Engine (+${c.xpEngineKill} more for destroying it), +${c.xpDoomHit} for hurting Doom, +${c.xpRescue} for a rescue, and +${c.xpKO} for getting knocked out. At <b>${c.xpLevels[0]} XP</b> a hero reaches Level 2 (a stat boost). At <b>${c.xpLevels[1]} XP</b> they reach Level 3, their <b>Ultimate Form</b>: ${Object.values(HEROES).map((h) => h.levels[1].title).join(', ')}. Each level adds max health and heals.</p>
+  <p>Heroes earn XP for doing hero things, at most once per kind per action: +${c.xpBots} for destroying Doombots, +${c.xpEngineHit} for loosening a stone (+${c.xpEngineKill} more for taking it), +${c.xpDoomHit} for hurting Doom, +${c.xpRescue} for a rescue, and +${c.xpKO} for getting knocked out. At <b>${c.xpLevels[0]} XP</b> a hero reaches Level 2 (a stat boost). At <b>${c.xpLevels[1]} XP</b> they reach Level 3, their <b>Ultimate Form</b>: ${Object.values(HEROES).map((h) => h.levels[1].title).join(', ')}. Each level adds max health and heals.</p>
   <p><b>Doom Rises</b> too: when the Clock reaches ${c.doomRiseAt.join(' and ')}, he gets +${c.doomRiseDice} die on his own attacks and +${c.doomRiseIncome} energy each round.</p>
   <h3>Resolve ★ (team pool)</h3>
-  <p>Earned by rescuing civilians (+1 each) and destroying Engines (+${c.engineResolve}). Spend it on powers (${c.powerResolveCost}), <b>Boost</b> +${c.boostDice} dice on your next roll (${c.boostCost}), <b>Second Wind</b> +1 action (${c.secondWindCost}) or <b>Avengers Assemble!</b>, where every hero jumps to you (${c.assembleCost}).</p>
+  <p>Earned by rescuing civilians (+1 each) and taking stones (+${c.engineResolve}). Spend it on powers (${c.powerResolveCost}), <b>Boost</b> +${c.boostDice} dice on your next roll (${c.boostCost}), <b>Second Wind</b> +1 action (${c.secondWindCost}) or <b>Avengers Assemble!</b>, where every hero jumps to you (${c.assembleCost}).</p>
   <p><b>KO:</b> a hero at 0 health goes back to Avengers Tower at half health. The Clock jumps +${c.koClock}. Nobody is ever out of the game.</p>
-  <h3>Doom's Command Track</h3>
-  <p>Doom has 7 orders in a row. An order costs its position (1–7 energy), and after use it slides to the end. Cheap orders now mean expensive ones later, so plan the sequence. Doom gets ${c.energyIncome[4]} energy a round with 4 heroes or ${c.energyIncome[5]} with 5 (+${c.unboundIncomeBonus} when Unbound), and can bank up to ${c.energyCap}.</p>
+  <h3>Doom's orders</h3>
+  <p>Doom has 7 orders in a row. An order costs its position (1–7 energy), and after use it slides to the end. Cheap orders now mean expensive ones later, so plan the sequence. Doom gets ${c.energyIncome[4]} energy a round with 4 heroes or ${c.energyIncome[5]} with 5 (+${c.unboundIncomeBonus} once his shield is down), and can bank up to ${c.energyCap}.</p>
   <ul>${Object.values(ORDERS).map((o) => `<li><b>${o.name}</b>: ${o.text}</li>`).join('')}</ul>
-  <h3>Gambits</h3>
-  <p>Face-down traps. When a hero moves onto one, it springs:</p>
+  <h3>Doom's traps</h3>
+  <p>When a hero walks into one, it goes off:</p>
   <ul>${Object.values(GAMBITS).map((g) => `<li><b>${g.name}</b> (×${g.count}): ${g.text}</li>`).join('')}</ul>
-  <p>Black Widow is immune, and she disarms any Gambit she walks onto.</p>
+  <p>Black Widow is immune, and she disarms any trap she walks into.</p>
   <h3>Tips</h3>
   <ul>
-    <li><b>Heroes:</b> split up early and pressure every Engine. Rescue civilians to fund powers. When the Field drops, Assemble on Doom.</li>
-    <li><b>Doom:</b> guard the Engine under attack, punish lone heroes, keep cheap orders flowing, and save Accelerate for the end.</li>
+    <li><b>Heroes:</b> split up early and go for every stone. Rescue civilians to fund powers. When his shield drops, Assemble on Doom.</li>
+    <li><b>Doom:</b> guard the stone they’re after, punish lone heroes, keep cheap orders flowing, and save Accelerate for the end.</li>
   </ul>
   <p class="fan-note">${esc(NAMES.fanNote)}</p></div>`);
 }

@@ -11,6 +11,7 @@ import {
   currentPlayer,
   down,
   engineHidden,
+  stoneName,
   eventOf,
   filled,
   floorOf,
@@ -42,6 +43,7 @@ import { afterCredits, awards, ending, feats } from '../core/story';
 import { calls, type Table } from '../core/table';
 import type { HeroId } from '../core/types';
 import { BEAM, engineKinds, levels, plans, timelineIds, timelines, type Level } from '../core/world';
+import { stone, stoneInk } from './stones';
 import { art, icon, musicButton, safe } from './presentation';
 
 export type View = {
@@ -100,8 +102,8 @@ export function goal(v: View) {
   const text =
     s.phase === 'engines'
       ? down(s)
-        ? '<b>1 down.</b> Break one more engine'
-        : '<b>Break 2</b> of the 3 engines'
+        ? '<b>You have one.</b> Take one more stone'
+        : '<b>Take 2</b> of Doom’s 3 stones'
       : s.stage === 1
         ? `<b>Break his armour.</b> ${need(s)} hits in one roll per plate`
         : s.stage === 2
@@ -118,23 +120,6 @@ export function goal(v: View) {
         : '';
   return `<span class="b-goal-text">${text}</span>${quest}`;
 }
-
-const reactor = (i: number) => `<svg class="reactor" aria-hidden="true" viewBox="0 0 150 158">
-  <defs><linearGradient id="steel${i}" x1="0" y1="0" x2="1" y2="0">
-    <stop stop-color="#0b101b"/><stop offset=".24" stop-color="#69889a"/><stop offset=".35" stop-color="#0a2038"/><stop offset=".6" stop-color="#032327"/><stop offset=".88" stop-color="#ccffed"/><stop offset="1" stop-color="#183949"/>
-  </linearGradient></defs>
-  <g stroke="#061420" stroke-width="2" fill="url(#steel${i})">
-    <path d="m10 133 33-17h64l33 17-11 13H21Z"/><path d="m31 123 18-62 9 23-2 21h38l-2-21 9-23 18 62-18 9H49Z"/>
-    <path d="m52 117 10-82 13-24 13 24 10 82-23 13z"/>
-  </g><path d="M75 113V42m-9 69 2-37m16 37-2-37" stroke="currentColor" stroke-width="4"/>
-  <circle class="fuel" cx="75" cy="36" r="12" fill="currentColor"/>
-  <path d="M75 35V0" stroke="currentColor" stroke-width="4"/>
-  <g fill="none" stroke="currentColor" stroke-width="2.4">
-    <ellipse class="orbit" cx="75" cy="68" rx="53" ry="14" transform="rotate(-14 75 68)"/>
-    <ellipse cx="75" cy="127" rx="57" ry="13"/>
-  </g>
-  <path class="scar" d="m60 22 12 21-9 16 15 20-11 18M97 44 83 60l9 17-14 9" fill="none" stroke="#ffb27a" stroke-width="3"/></svg>`;
-
 const marks = (v: View, at: number) => {
   const who = v.table?.seats.filter((x) => x.online && x.mark === at) ?? [];
   return who.length
@@ -150,10 +135,10 @@ export function targets(v: View) {
     return s.engines
       .map((e, i) => {
         const k = engineKinds[e.kind];
-        const label = !e.hp ? 'Destroyed' : spy ? 'Unknown until one breaks' : k.short;
-        return `<button class="b-engine ${e.hp ? '' : 'down'} ${e.hp && e.hp <= e.max * 0.4 ? 'low' : ''} ${v.target === i ? 'aimed' : ''} ${can ? '' : 'watch'}" ${aim(i)} data-zone="${i}" ${e.hp ? '' : 'disabled'}>
-          ${marks(v, i)}<strong>${LOCATIONS[e.loc].name}</strong>
-          <span class="b-hp">${reactor(i)}<b>${e.hp || ''}</b></span>
+        const label = !e.hp ? 'You have it' : spy ? 'Which one is it?' : k.short;
+        return `<button style="--ink:${spy ? '#8fa6b2' : stoneInk[e.kind]}" class="b-engine ${e.hp ? '' : 'down'} ${e.hp && e.hp <= e.max * 0.4 ? 'low' : ''} ${v.target === i ? 'aimed' : ''} ${can ? '' : 'watch'}" ${aim(i)} data-zone="${i}" ${e.hp ? '' : 'disabled'}>
+          ${marks(v, i)}<strong>${spy ? LOCATIONS[e.loc].name : k.name}</strong>
+          <span class="b-hp">${stone(spy ? '' : e.kind, e.hp > 0)}${e.hp ? `<b>${e.hp}<em>${e.hp === 1 ? 'hit' : 'hits'}</em></b>` : ''}</span>
           <i class="meter"><i style="width:${(100 * e.hp) / e.max}%"></i></i>
           <small>${label}</small>
         </button>`;
@@ -404,15 +389,15 @@ export function verdict(s: Party, r: Roll): string {
       : `Not enough. <b>${more} more</b> breaks a plate.`;
   }
   const hp = r.at < 0 ? s.boss - floorOf(s) : s.phase === 'engines' ? s.engines[r.at].hp : s.rifts[r.at].hp;
-  const what = r.at < 0 ? 'Doom' : s.phase === 'engines' ? LOCATIONS[s.engines[r.at].loc].name : 'the rift';
+  const what = r.at < 0 ? 'Doom' : s.phase === 'engines' ? `the ${stoneName(s, r.at)}` : 'the rift';
   const beam =
     s.plan === 'beam' && !s.blocked && !planHidden(s) && s.dealt + through < BEAM
       ? ` ${BEAM - s.dealt - through} more to break the beam.`
       : '';
-  if (r.at >= 0 && through >= hp) return `<b>${s.phase === 'engines' ? 'Breaks' : 'Closes'} ${what}!</b>${beam}`;
+  if (r.at >= 0 && through >= hp) return `<b>${s.phase === 'engines' ? 'Takes' : 'Closes'} ${what}!</b>${beam}`;
   if (soak && !through) return `His armour stops all of it.${beam}`;
-  const short = r.at >= 0 && hp - through <= 6 ? ` <b>${hp - through} more</b> finishes it.` : '';
-  return `${soak ? `Armour stops ${soak}. ` : ''}${through} damage to ${what}.${short}${beam}`;
+  const short = r.at >= 0 && hp - through <= 6 ? ` <b>${hp - through} more</b> ${s.phase === 'engines' ? 'takes' : 'closes'} it.` : '';
+  return `${soak ? `Armour stops ${soak}. ` : ''}${through} ${s.phase === 'engines' ? (through === 1 ? 'hit on' : 'hits on') : 'damage to'} ${what}.${short}${beam}`;
 }
 /** Dice shrink so the whole roll fits in one or two rows. */
 const dieSize = (count: number) => {
@@ -702,9 +687,9 @@ export function heroCard(id: HeroId, s?: Party) {
 export const seatTitle = (best?: number) => (best ? rank(best)[1] : '');
 
 export const guide = `<div class="rules quick-rules"><h2>How to play</h2>
-  <p class="lead">Beat Doom together before midnight.</p>
+  <p class="lead">Doom stole three Infinity Stones. At midnight he uses them. Stop him together.</p>
   <button data-p="practice" class="b-gold">${icon('play')} Learn in 5 taps</button>
-  <ol class="g-steps"><li><b>Break any 2 engines</b> to bring down his shield.</li><li><b>Smash his armour,</b> then hit Doom.</li><li><b>Finish him together.</b> Everyone taps in, one after another.</li></ol>
+  <ol class="g-steps"><li><b>Take any 2 stones.</b> They hold up his shield.</li><li><b>Smash his armour,</b> then hit Doom.</li><li><b>Finish him together.</b> Everyone taps in, one after another.</li></ol>
   <h3>Your turn: 2 moves</h3>
   <p><b>Attack</b> rolls dice and gives you 1 energy. Each star is 1 hit.</p>
   <p><b>Your power</b> costs 2 energy and hits much harder.</p>

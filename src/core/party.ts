@@ -201,8 +201,11 @@ export const maxEnergy = (p: Seat) => kits[p.id].energy;
 /** How full the ring round a hero's face is, 0 to 1. */
 export const xpGoal = (s: Party, p: Player) => (p.level === 3 ? 0 : tune.xp[s.players.length][p.level - 1]);
 export const filled = (s: Party, p: Player) => (p.level === 3 ? 1 : Math.min(1, p.xp / xpGoal(s, p)));
+/** The stone's name, or where it is in the Manhattan where you can't tell them apart. */
+export const stoneName = (s: Party, at: number) =>
+  engineHidden(s) ? `${LOCATIONS[s.engines[at].loc].name} stone` : engineKinds[s.engines[at].kind].name;
 export const place = (s: Party, at: number) =>
-  at < 0 ? 'Doom' : s.phase === 'engines' ? LOCATIONS[s.engines[at].loc].name : 'the rift';
+  at < 0 ? 'Doom' : s.phase === 'engines' ? `the ${stoneName(s, at)}` : 'the rift';
 export const waiting = (s: Party) => !!(s.roll || s.event || s.together);
 /** Minutes this turn will cost if nothing changes. */
 export function tick(s: Party) {
@@ -481,7 +484,7 @@ function newQuest(rng: RngState, n: number): Party['quest'] {
   return { id, goal, at: randInt(rng, 3), count: 0, state: 'open' };
 }
 export const questLine = (s: Party) =>
-  questText[s.quest.id](s.quest.goal, LOCATIONS[s.engines[s.quest.at].loc].name);
+  questText[s.quest.id](s.quest.goal, stoneName(s, s.quest.at));
 
 // ---------------------------------------------------------------- playing a step
 export function play(s: Party, x: Step): Beat[] {
@@ -555,7 +558,7 @@ export function play(s: Party, x: Step): Beat[] {
       note(`${who.length} heroes powered up.`);
     }
   };
-  /** Breaking an engine or the shield lifts everyone who's behind. */
+  /** Taking a stone or breaking the shield lifts everyone who's behind. */
   const lift = (level: 2 | 3) => {
     const who = s.players.map((_, i) => i).filter((i) => s.players[i].level < level);
     for (const i of who) s.players[i].xp = 0;
@@ -576,7 +579,6 @@ export function play(s: Party, x: Step): Beat[] {
   const wreck = (at: number, by: number) => {
     const e = s.engines[at];
     e.hp = 0;
-    const name = LOCATIONS[e.loc].name;
     if (by >= 0) s.players[by].kills++;
     let text = '';
     if (e.kind === 'clock') {
@@ -585,9 +587,9 @@ export function play(s: Party, x: Step): Beat[] {
     } else if (e.kind === 'siphon') {
       s.players.forEach((_, i) => charge(i, 1));
       text = 'Everyone gets 1 energy.';
-    } else text = 'Doom’s armour will be thinner.';
+    } else text = 'Now he can’t use it for more armour.';
     beats.push({ kind: 'engine', at, by, text });
-    note(`${by >= 0 ? playerName(s.players[by]) : 'The blast'} destroyed the ${name} engine. ${text}`);
+    note(`${by >= 0 ? playerName(s.players[by]) : 'The blast'} took the ${engineKinds[e.kind].name}. ${text}`);
     if (s.quest.id === 'first' && down(s) === 1) {
       if (at === s.quest.at) quest('first');
       else s.quest.state = 'failed';
@@ -913,7 +915,7 @@ export function play(s: Party, x: Step): Beat[] {
       s.plates = s.maxPlates = tune.plates[s.players.length] + (left.kind === 'armory' ? 1 : 0);
       if (left.kind === 'clock') time(-2);
       if (left.kind === 'siphon') s.players.forEach((p) => (p.energy = 0));
-      scene('break', 'Shield down', engineKinds[left.kind].left.replace('Leave it: ', 'You left one standing: ') + '.', [by]);
+      scene('break', 'Shield down', `He still has the ${engineKinds[left.kind].name}. ${engineKinds[left.kind].used}`, [by]);
       say('armour', true);
       lift(3);
       s.event = { id: 'assemble', scene: { A: by, B: by, a: '', b: '', luck: 0, final: true, n: s.players.length } };

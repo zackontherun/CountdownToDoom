@@ -222,7 +222,7 @@ export async function cinematic(
   const captions = {
     win: 'Victory',
     loss: 'The clock strikes midnight',
-    break: 'Incursion detected',
+    break: 'Two stones taken',
     power: 'Signature move',
     ultimate: 'Ultimate form',
   };

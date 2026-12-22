@@ -23,7 +23,7 @@ export class Arena {
   private raf = 0;
   private previous = 0;
   private sky: HTMLElement | null = null;
-  private feeds: { el: HTMLElement; full: number }[] = [];
+  private feeds: { el: HTMLElement; full: number; ink: string }[] = [];
   /** Heroes who have transformed, and where they are on the page. */
   auras: { el: Element; hero: HeroId; level: number; r?: number }[] = [];
   private plates = { now: 0, max: 0 };
@@ -63,10 +63,10 @@ export class Arena {
     this.el.remove();
   }
 
-  /** Follow the page: where the dial sits, and which engines are feeding it. */
-  watch(sky: HTMLElement | null, engines: { el: HTMLElement; full: number }[]) {
+  /** Follow the page: where the dial sits, and which stones are feeding his shield. */
+  watch(sky: HTMLElement | null, stones: { el: HTMLElement; full: number; ink: string }[]) {
     this.sky = sky;
-    this.feeds = engines;
+    this.feeds = stones;
     this.measure(!this.shown);
     this.shown = true;
   }
@@ -245,7 +245,7 @@ export class Arena {
       g.globalAlpha = 1;
     };
     if (!this.rift.live) plainDial(g, this.rift.look);
-    // engines pumping energy into the shield
+    // the stones he's still holding feed his shield
     const box = this.el.getBoundingClientRect();
     for (const f of this.feeds) {
       if (f.full <= 0 || !f.el.isConnected) continue;
@@ -268,16 +268,16 @@ export class Arena {
         g.moveTo(a.x, a.y);
         g.quadraticCurveTo(bend.x, bend.y, end.x, end.y);
         g.lineWidth = w * (0.55 + 0.45 * f.full);
-        g.strokeStyle = '#54ffc0';
+        g.strokeStyle = f.ink;
         g.globalAlpha = al;
         g.stroke();
       }
       for (let i = 0; i < 3; i++) {
         const p = at((now / 1500 + i / 3) % 1);
         const glow = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, 11);
-        glow.addColorStop(0, '#eafff6');
-        glow.addColorStop(0.3, '#54ffc0b0');
-        glow.addColorStop(1, '#54ffc000');
+        glow.addColorStop(0, '#fff');
+        glow.addColorStop(0.3, f.ink + 'b0');
+        glow.addColorStop(1, f.ink + '00');
         g.globalAlpha = 0.9 * f.full + 0.1;
         g.fillStyle = glow;
         g.fillRect(p.x - 11, p.y - 11, 22, 22);

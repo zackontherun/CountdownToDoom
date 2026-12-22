@@ -99,7 +99,7 @@ export const events: Record<string, EventDef> = {
     early: true,
     title: 'The cities touch',
     text: () => 'The other Manhattan scrapes along ours. Windows break in both.',
-    run: (t) => (t.time(-1), t.harm(3, true), 'You lose 1 minute. Every engine takes 3 damage.'),
+    run: (t) => (t.time(-1), t.harm(3, true), 'You lose 1 minute. Every stone takes 3 hits.'),
   },
   parcel: {
     tone: 'funny',

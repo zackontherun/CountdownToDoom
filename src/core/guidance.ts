@@ -25,7 +25,7 @@ import {
 import { seedRng } from './rng';
 import { plans } from './world';
 
-/** The engine a new team should keep hitting: the one that's closest to breaking. */
+/** The stone a new team should keep hitting: the one that's nearly loose. */
 export function focus(s: Party, preferred?: number) {
   if (s.phase !== 'engines') return preferred !== undefined && s.rifts[preferred]?.hp ? preferred : -1;
   if (preferred !== undefined && s.engines[preferred]?.hp) return preferred;
@@ -107,8 +107,8 @@ const second = () =>
   );
 export const lessons: Lesson[] = [
   {
-    title: 'Hit an engine',
-    text: 'Three engines power Doom’s shield. Break any two of them before midnight.',
+    title: 'Go for a stone',
+    text: 'Doom stole three Infinity Stones, and they hold up his shield. Take any two before midnight and it falls.',
     step: { do: 'attack', at: 0 },
     make: () =>
       rig(
@@ -126,7 +126,7 @@ export const lessons: Lesson[] = [
   },
   {
     title: 'Jump in for a friend',
-    text: 'Three hits won’t break it. On any roll, a teammate can spend 1 energy to help. You’re Iron Man now.',
+    text: 'Three hits won’t get it. On any roll, a teammate can spend 1 energy to help. You’re Iron Man now.',
     step: { do: 'jump', by: 1 },
     make: second,
   },
