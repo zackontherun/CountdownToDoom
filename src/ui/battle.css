@@ -893,6 +893,9 @@
   opacity: 0.35;
   pointer-events: none;
 }
+.busy.telling .b-command {
+  opacity: 1;
+}
 .b-who {
   display: flex;
   align-items: center;
@@ -1983,10 +1986,6 @@
 .b-cut.dim {
   background: #02060acc;
 }
-.b-cut.low {
-  align-items: end;
-  padding-bottom: 34%;
-}
 .b-cut.side {
   align-items: center;
 }
@@ -2278,6 +2277,7 @@
   line-height: 1.35;
 }
 .cut-doom {
+  margin: auto;
   text-align: center;
   text-shadow: 0 2px 14px #02060a;
   animation: note 0.4s;

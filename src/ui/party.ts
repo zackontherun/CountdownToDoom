@@ -406,6 +406,18 @@ export function partyUI(
     }
     return ok;
   }
+  /** Something to read, in the space where the moves are about to appear. */
+  async function aside(html: string, ms: number) {
+    const el = $('.b-command');
+    if (!el || !pace()) return hold(0);
+    painted.delete('.b-command');
+    el.innerHTML = html;
+    ui.classList.add('telling');
+    const ok = await hold(ms);
+    ui.classList.remove('telling');
+    if (ok) el.innerHTML = '';
+    return ok;
+  }
   const bigCut = (tag: string, title: string, sub: string, who: number[] = [], extra = '') =>
     `<div class="cut-big ${extra}">${who.length ? `<div class="cut-line" style="--n:${who.length}">${who.map((i, k) => `<i style="${look(shown!.players[i])};--i:${k}"></i>`).join('')}</div>` : ''}
       <small>${tag}</small><b>${safe(title)}</b><p>${safe(sub)}</p></div>`;
@@ -1052,7 +1064,7 @@ export function partyUI(
     sound.slam();
     const ok =
       (await cut(bigCut(`${levels[s.setup.level].name} · ${s.players.length} heroes`, world.name, world.text, s.players.map((_, i) => i), 'open'), 3000)) &&
-      (doomSays(one), await cut(`<div class="cut-doom"><small>Doom tonight</small><b>${moods[s.mood].title}</b><p>${moods[s.mood].text}</p></div>`, 2300, 'low'));
+      (doomSays(one), await aside(`<div class="cut-doom"><small>Doom tonight</small><b>${moods[s.mood].title}</b><p>${moods[s.mood].text}</p></div>`, 2300));
     if (!ok) return;
     busy = false;
     doomSays(two);
