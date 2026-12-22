@@ -23,6 +23,61 @@ export const rgb = (hex: string): [number, number, number] => [
 export const MINT = rgb('#2bffa8');
 export const GOLD = rgb('#ffbe5c');
 
+/** The same clock drawn plainly, for a phone that can't run the live one. */
+export function plainDial(g: CanvasRenderingContext2D, l: Look) {
+  const { x, y, r } = l;
+  const turn = Math.PI * 2;
+  g.save();
+  g.globalCompositeOperation = 'source-over';
+  g.globalAlpha = Math.min(1, l.open);
+  g.fillStyle = '#041017e8';
+  g.beginPath();
+  g.arc(x, y, r, 0, turn);
+  g.fill();
+  const brass = g.createLinearGradient(x - r, y - r, x + r, y + r);
+  for (const [at, ink] of [[0, '#f3d595'], [0.35, '#b57d33'], [0.6, '#7a4d1c'], [1, '#d9a552']] as const) brass.addColorStop(at, ink);
+  g.strokeStyle = brass;
+  g.lineWidth = r * 0.09;
+  g.beginPath();
+  g.arc(x, y, r * 1.035, 0, turn);
+  g.stroke();
+  g.lineWidth = r * 0.025;
+  g.beginPath();
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * turn;
+    g.moveTo(x + Math.cos(a) * r * 0.82, y + Math.sin(a) * r * 0.82);
+    g.lineTo(x + Math.cos(a) * r * (i % 3 ? 0.9 : 0.95), y + Math.sin(a) * r * (i % 3 ? 0.9 : 0.95));
+  }
+  g.stroke();
+  // his eye: light round a slit, narrowing as the lid closes
+  const [er, eg, eb] = l.fury > 0.4 ? rgb('#ff4a2e') : l.energy;
+  const ink = (a: number) => `rgba(${er * 255 | 0},${eg * 255 | 0},${eb * 255 | 0},${a})`;
+  const ex = x + l.lookX * r * 0.06;
+  const ey = y + l.lookY * r * 0.06;
+  g.translate(ex, ey);
+  g.scale(1, Math.max(0.04, l.lid));
+  const iris = g.createRadialGradient(0, 0, 0, 0, 0, r * 0.5);
+  for (const [at, a] of [[0, 1], [0.5, 0.85], [0.62, 0.3], [1, 0]] as const) iris.addColorStop(at, ink(a));
+  g.fillStyle = iris;
+  g.beginPath();
+  g.arc(0, 0, r * 0.5, 0, turn);
+  g.fill();
+  g.strokeStyle = '#02100c66';
+  g.lineWidth = 1.5;
+  g.beginPath();
+  for (let i = 0; i < 28; i++) {
+    const a = (i / 28) * turn;
+    g.moveTo(Math.cos(a) * r * 0.09, Math.sin(a) * r * 0.09);
+    g.lineTo(Math.cos(a) * r * 0.27, Math.sin(a) * r * 0.27);
+  }
+  g.stroke();
+  g.fillStyle = '#010806';
+  g.beginPath();
+  g.ellipse(0, 0, r * 0.05, r * 0.17, 0, 0, turn);
+  g.fill();
+  g.restore();
+}
+
 const vertex = `attribute vec2 v;void main(){gl_Position=vec4(v,0.,1.);}`;
 const fragment = `
 precision highp float;

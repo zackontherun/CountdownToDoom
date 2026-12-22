@@ -6,45 +6,21 @@ import { HEROES, HERO_IDS } from '../core/data';
 import { advance, gap, mult, newRun, rank, SECONDS, tap, type Blow, type Run } from '../core/minute';
 import type { HeroId } from '../core/types';
 import { message, opening, taunts, type Reply } from '../core/words';
+import { aura } from './aura';
 import { unlockAudio } from './fx';
-import { art, icon, musicButton, safe } from './presentation';
-import { MINT, Rift, rgb, type Look } from './rift';
+import { glowOf } from './glow';
+import { me, remember } from './me';
+import { art, FACES, icon, musicButton, safe } from './presentation';
+import { MINT, plainDial, Rift, rgb, type Look } from './rift';
 import { sound } from './sound';
 import { Strike } from './strike';
 
-type Me = { name: string; best: number; hero: HeroId | ''; plays: number };
-const KEY = 'ctd-me-v1';
 const TAU = Math.PI * 2;
 const n = (v: number) => v.toLocaleString('en');
-// How far down each supplied portrait the eyes are, as a share of its height.
-const EYES: Record<HeroId, number> = { cap: 0.163, iron: 0.26, thor: 0.261, hulk: 0.381, widow: 0.229, witch: 0.317 };
-// And how far across, so a narrow strip still shows a face.
-const FACE: Record<HeroId, number> = { cap: 57, iron: 47, thor: 62, hulk: 50, widow: 56, witch: 50 };
-const portrait = (id: HeroId) => `${art(id)};--e:${EYES[id]};--fx:${FACE[id]}%`;
+/** What a streak makes of a hero: themselves, then the two bigger forms the team game has. */
+const formAt = (m: number) => (m > 4 ? 3 : m > 2 ? 2 : 1);
 const any = <T>(list: T[]) => list[Math.floor(Math.random() * list.length)];
 
-export function me(): Me {
-  try {
-    const m = JSON.parse(localStorage.getItem(KEY) || 'null') as Me | null;
-    if (m && typeof m.name === 'string' && Number.isFinite(m.best))
-      return {
-        name: tidy(m.name),
-        best: Math.max(0, m.best),
-        hero: HERO_IDS.includes(m.hero as HeroId) ? m.hero : '',
-        plays: Number(m.plays) || 0,
-      };
-  } catch {
-    /* start again */
-  }
-  return { name: '', best: 0, hero: '', plays: 0 };
-}
-function remember(change: Partial<Me>) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify({ ...me(), ...change }));
-  } catch {
-    /* scores still work without storage */
-  }
-}
 /** The call-up in the address bar, if there is one. */
 export const incoming = () => readCall(location.hash, new URLSearchParams(location.search).get('as'));
 const home = () => location.origin + location.pathname.replace(/[^/]*$/, '');
@@ -61,6 +37,7 @@ export function frontDoor(deps: { menu(): void; say(text: string): void; reduce(
   let view: HTMLElement;
   let call: Call | null = null;
   let hero: HeroId = 'cap';
+  let reached = 1; // the form their streak has given them
   let run: Run | null = null;
   let mode: 'cold' | 'pick' | 'fight' | 'after' | 'panel' = 'cold';
   let scene = 0;
@@ -91,6 +68,7 @@ export function frontDoor(deps: { menu(): void; say(text: string): void; reduce(
         <div class="door-tip"></div>
         <div class="door-score" hidden><span class="door-times"></span><b>0</b><div class="door-next"><i></i><span></span></div></div>
         <div class="door-cheer"></div>
+        <div class="door-form"></div>
       </div>
       <div class="door-panel" hidden></div>
       <button class="door-exit" data-d="menu">${icon('menu')}<span>Menu</span></button>
@@ -235,7 +213,7 @@ export function frontDoor(deps: { menu(): void; say(text: string): void; reduce(
     panel.innerHTML = `<h2>Who are you?</h2>
       <div class="faces">${HERO_IDS.map(
         (id, i) =>
-          `<button data-d="be" data-id="${id}" style="${portrait(id)};--i:${i}" aria-label="${HEROES[id].name}"><span>${HEROES[id].name}</span></button>`,
+          `<button data-d="be" data-id="${id}" style="${art(id)};--i:${i}" aria-label="${HEROES[id].name}"><span>${HEROES[id].name}</span></button>`,
       ).join('')}</div>`;
   }
   async function slam(id: HeroId) {
@@ -266,9 +244,51 @@ export function frontDoor(deps: { menu(): void; say(text: string): void; reduce(
   }
 
   // ---------------------------------------------------------------- the fight
-  function dress(id: HeroId) {
-    root.setAttribute('style', portrait(id));
+  function dress(id: HeroId, level = 1) {
+    reached = level;
+    root.setAttribute('style', art(id, level));
     layout();
+  }
+  const ink = () => glowOf(hero, reached).ink;
+  /** Where the hero's face is on the screen, and how big. */
+  function head() {
+    const w = root.clientWidth;
+    const h = root.clientHeight;
+    const f = FACES[hero];
+    const tall = parseFloat(root.style.getPropertyValue('--ih'));
+    const across = tall * 0.4616;
+    const top = root.classList.contains('wide') ? 0 : c.y + c.r * 0.72;
+    const mid = top ? w / 2 : w - Math.min(w * 0.46, h * 0.66) / 2;
+    return { x: mid + (f.across - 0.5) * across, y: top + (h - top) * 0.4 + tall * 0.012, r: (across / f.zoom) * 0.46 };
+  }
+  let naming = 0;
+  /** A streak powers them up. Missing takes it away again. */
+  async function become(level: number) {
+    dress(hero, level);
+    const at = head();
+    const name = $('.door-form');
+    name.textContent = HEROES[hero].levels[level - 2].title;
+    name.classList.remove('on');
+    void name.offsetWidth;
+    name.classList.add('on');
+    clearTimeout(naming);
+    naming = window.setTimeout(() => name.classList.remove('on'), 1250);
+    strike.streak(at, ink(), 620);
+    strike.ring(at, ink(), at.r * 0.5, root.clientHeight * 0.7, 560, 10);
+    strike.burst(at, ink(), 60, 700, 220, 3);
+    strike.jolt(level > 2 ? 17 : 12);
+    rift.wave(at.x, at.y, 1.2, rgb(ink()));
+    if (level > 2)
+      for (let i = 0; i < 2; i++) strike.hit(hero, { x: i ? root.clientWidth + 30 : -30, y: at.y - 160 }, at, 1, i * 80, level);
+    want.energy = rgb(ink());
+    sound.slam();
+    sound.hit(hero, 1, level > 2 ? 7 : 0);
+    buzz([30, 30, 90]);
+    // Long enough to see it, short enough to keep the rhythm.
+    frozen = 9999;
+    if (!(await hold(level > 2 ? 520 : 430, false))) return false;
+    frozen = 0;
+    return true;
   }
   function ready() {
     run = newRun((Date.now() ^ (Math.random() * 1e9)) >>> 0);
@@ -278,6 +298,7 @@ export function frontDoor(deps: { menu(): void; say(text: string): void; reduce(
     shown = 0;
     second = -1;
     beat = 0;
+    if (reached > 1) dress(hero);
     strike.clear();
     Object.assign(want, { open: 1, crack: 0, fury: 0, lid: 0.5, dim: 0.35 });
     rift.look.crack = 0;
@@ -325,14 +346,13 @@ export function frontDoor(deps: { menu(): void; say(text: string): void; reduce(
   }
   function land(b: Blow) {
     const at = place(b.at);
-    const ink = HEROES[hero].color;
     const power = Math.min(1, 0.2 + (b.mult - 1) * 0.17 + (b.grade === 'perfect' ? 0.14 : 0));
     if (run!.hits === 1) {
       $('.door-tip').textContent = '';
       say(any(taunts.first));
     }
-    strike.hit(hero, source(), at, power);
-    rift.wave(at.x, at.y, 0.5 + power * 0.5, rgb(ink));
+    strike.hit(hero, source(), at, power, 0, reached);
+    rift.wave(at.x, at.y, 0.5 + power * 0.5, rgb(ink()));
     rift.look.lid = 0.12;
     sound.hit(hero, power, run!.combo);
     if (b.grade === 'perfect') sound.perfect();
@@ -340,17 +360,24 @@ export function frontDoor(deps: { menu(): void; say(text: string): void; reduce(
     strike.pop(b.grade === 'perfect' ? 'PERFECT' : `+${b.gain}`, inner, b.grade === 'perfect' ? '#fff3c4' : '#ffffff', b.grade === 'perfect' ? 23 : 21);
     buzz(b.grade === 'perfect' ? 18 : 10);
     flash();
-    if (b.up) {
+    const next = formAt(b.mult);
+    const bigger = b.up && next > reached;
+    if (b.up && !bigger) {
       strike.pop(`×${b.mult}`, { x: c.x, y: c.y + 14 }, '#ffd47c', 74, 820);
       sound.up(b.mult);
     }
     if (run!.combo === 12 || run!.combo === 24) say(any(taunts.streak));
     const share = (b.mult - 1) / 4;
-    const h = rgb(ink);
+    const h = rgb(ink());
     want.energy = MINT.map((v, i) => v + (h[i] - v) * share * 0.85) as Look['energy'];
     want.crack = Math.min(0.82, run!.hits / 58);
-    if (b.ultimate) void ultimate();
     count();
+    void bigBit(bigger ? next : 0, b.ultimate);
+  }
+  /** One thing at a time when a streak earns two. */
+  async function bigBit(level: number, ult: boolean) {
+    if (level && !(await become(level))) return;
+    if (ult) await ultimate();
   }
   async function ultimate() {
     const cut = $('.door-cut');
@@ -362,11 +389,11 @@ export function frontDoor(deps: { menu(): void; say(text: string): void; reduce(
     sound.rise(0.42);
     want.lid = 1;
     if (!(await hold(520, false))) return;
-    const ink = rgb(HEROES[hero].color);
+    const shade = rgb(ink());
     for (let i = 0; i < 5; i++) {
       const at = place(Math.random(), 0.3 + Math.random() * 0.6);
-      strike.hit(hero, source(), at, 1, i * 70);
-      window.setTimeout(() => rift?.wave(at.x, at.y, 1, ink), i * 70);
+      strike.hit(hero, source(), at, 1, i * 70, reached);
+      window.setTimeout(() => rift?.wave(at.x, at.y, 1, shade), i * 70);
     }
     sound.hit(hero, 1);
     window.setTimeout(() => sound.hit(hero, 1), 150);
@@ -389,6 +416,7 @@ export function frontDoor(deps: { menu(): void; say(text: string): void; reduce(
     strike.pop(b.grade === 'miss' ? '−1 sec' : 'Too late', { x: c.x, y: c.y + c.r * 1.02 }, '#ff7a6b', 22);
     want.lid = 0.8;
     want.energy = MINT;
+    if (reached > 1) dress(hero);
     if (b.broke > 5 || Math.random() < 0.3) say(any(taunts.miss));
     count();
   }
@@ -460,7 +488,7 @@ export function frontDoor(deps: { menu(): void; say(text: string): void; reduce(
       HERO_IDS.forEach((_, i) => {
         const a = (i / 6) * TAU;
         const from = { x: c.x + Math.cos(a) * root.clientWidth, y: c.y + Math.sin(a) * root.clientHeight };
-        strike.hit(hero, i ? from : source(), { x: c.x, y: c.y }, 1, i * 45);
+        strike.hit(hero, i ? from : source(), { x: c.x, y: c.y }, 1, i * 45, reached);
       });
       sound.hit(hero, 1);
       buzz([20, 30, 90]);
@@ -570,7 +598,7 @@ export function frontDoor(deps: { menu(): void; say(text: string): void; reduce(
     list.innerHTML = marks
       .map(
         (m) =>
-          `<li class="${m.name === name ? 'me' : ''}" style="${portrait(m.hero)}"><i class="face"></i><span>${safe(m.name)}</span><b>${n(m.score)}</b></li>`,
+          `<li class="${m.name === name ? 'me' : ''}" style="${art(m.hero)}"><i class="face"></i><span>${safe(m.name)}</span><b>${n(m.score)}</b></li>`,
       )
       .join('');
     const text = root.querySelector('.v-text');
@@ -609,7 +637,7 @@ export function frontDoor(deps: { menu(): void; say(text: string): void; reduce(
       </div>
       <div class="faces" role="radiogroup" aria-label="Their hero">${HERO_IDS.map(
         (id) =>
-          `<button data-d="give" data-id="${id}" role="radio" style="${portrait(id)}" aria-label="${HEROES[id].name}"><span>${HEROES[id].name}</span></button>`,
+          `<button data-d="give" data-id="${id}" role="radio" style="${art(id)}" aria-label="${HEROES[id].name}"><span>${HEROES[id].name}</span></button>`,
       ).join('')}</div>
       <label class="c-when"><span>When’s the team fight? <em>Optional</em></span><input data-f="when" maxlength="32" autocomplete="off" placeholder="Christmas night, 8 pm" value="${safe(form.when)}"></label>
       <div class="chat"><img alt="" width="600" height="315"><b></b><p></p></div>
@@ -707,7 +735,7 @@ export function frontDoor(deps: { menu(): void; say(text: string): void; reduce(
     const k = strike.shake(now);
     view.style.transform = k.x || k.y ? `translate(${k.x.toFixed(1)}px,${k.y.toFixed(1)}px)` : '';
     rift.draw(now);
-    strike.draw(now, mode === 'fight' && run ? (g) => face(g, now) : rift.live ? undefined : (g) => plain(g));
+    strike.draw(now, mode === 'fight' && run ? (g) => face(g, now) : rift.live ? undefined : (g) => plainDial(g, rift.look));
   }
   function step(dt: number, now: number) {
     const r = run!;
@@ -757,8 +785,12 @@ export function frontDoor(deps: { menu(): void; say(text: string): void; reduce(
   // The moving parts: the light, the hand and the ring that closes at the end.
   function face(g: CanvasRenderingContext2D, now: number) {
     const r = run!;
-    if (!rift.live) plain(g);
-    const ink = HEROES[hero].color;
+    if (!rift.live) plainDial(g, rift.look);
+    const own = ink();
+    if (reached > 1) {
+      const at = head();
+      aura(g, hero, at.x, at.y, at.r, reached, now, 0.8);
+    }
     const R = c.r * 1.035;
     const arc = (from: number, to: number, w: number, style: string, a = 1, rad = R) => {
       g.globalAlpha = a;
@@ -782,8 +814,8 @@ export function frontDoor(deps: { menu(): void; say(text: string): void; reduce(
     const pulse = 0.5 + 0.5 * Math.sin(now / 90);
     const a = r.light - r.half;
     const b = r.light + r.half;
-    arc(a, b, 34, ink, 0.2 + pulse * 0.14);
-    arc(a, b, 17, ink, 0.95);
+    arc(a, b, 34, own, 0.2 + pulse * 0.14);
+    arc(a, b, 17, own, 0.95);
     const mid = r.half * 0.38;
     arc(r.light - mid, r.light + mid, 11, '#ffffff', 1);
     // tail behind the hand
@@ -819,27 +851,6 @@ export function frontDoor(deps: { menu(): void; say(text: string): void; reduce(
     if (mult(r) < 5 && r.state === 'run')
       for (let i = 0; i < 4; i++) arc(-0.1 + i * 0.052, -0.063 + i * 0.052, 3.5, i < r.combo % 4 ? '#ffd47c' : '#ffffff', i < r.combo % 4 ? 1 : 0.2, c.r * 1.2);
   }
-  // A simple dial for phones without the live effect.
-  function plain(g: CanvasRenderingContext2D) {
-    g.globalCompositeOperation = 'source-over';
-    g.globalAlpha = Math.min(1, rift.look.open);
-    g.beginPath();
-    g.arc(c.x, c.y, c.r, 0, TAU);
-    g.fillStyle = '#041017e6';
-    g.fill();
-    g.lineWidth = c.r * 0.09;
-    g.strokeStyle = '#c4913d';
-    g.beginPath();
-    g.arc(c.x, c.y, c.r * 1.035, 0, TAU);
-    g.stroke();
-    g.beginPath();
-    g.ellipse(c.x + rift.look.lookX * 8, c.y + rift.look.lookY * 8, c.r * 0.3, c.r * 0.3 * rift.look.lid + 1, 0, 0, TAU);
-    g.fillStyle = rift.look.fury > 0.4 ? '#ff4a2e' : '#38e0a4';
-    g.fill();
-    g.globalAlpha = 1;
-    g.globalCompositeOperation = 'lighter';
-  }
-
   // ---------------------------------------------------------------- input
   root.addEventListener('pointerdown', (e) => {
     if ((e.target as Element).closest('button, input, label, a, .door-panel')) return;

@@ -1,6 +1,7 @@
 import { HEROES, HERO_IDS } from '../core/data';
 import type { HeroId } from '../core/types';
 import { timedOverlay, sfx, type Speed } from './fx';
+import { glowOf } from './glow';
 
 // The supplied artwork loads as separate files, so the game appears before the pictures do.
 for (const [name, file] of Object.entries({
@@ -27,6 +28,7 @@ const paths = {
   settings: 'M3 6h7m4 0h7M3 12h12m4 0h2M3 18h2m4 0h12M10 4v4h4V4zM15 10v4h4v-4zM5 16v4h4v-4z',
   help: 'M12 22a10 10 0 1 1 0-20 10 10 0 1 1 0 20Zm-3-13c0-4 6-4 6 0 0 3-3 2-3 5m0 3v.2',
   play: 'm6 3 14 9-14 9z',
+  up: 'm5 12 7-7 7 7M5 20l7-7 7 7',
   yes: 'M4 12l5 5L20 6',
   plus: 'M4 12h16M12 4v16',
   exit: 'm5 5 14 14M19 5 5 19',
@@ -39,7 +41,18 @@ const paths = {
 };
 export const icon = (id: keyof typeof paths) =>
   `<svg viewBox="0 0 24 24" class="ico" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[id]}"/></svg>`;
-export const art = (id: HeroId) => {
+/** Where the face is in each supplied portrait, as fractions of the picture: eyes down, face across,
+    how far to zoom for a round face, and how low the eyes sit in a wide strip. */
+export const FACES: Record<HeroId, { down: number; across: number; zoom: number; strip: number }> = {
+  cap: { down: 0.163, across: 0.555, zoom: 1.75, strip: 0.45 },
+  iron: { down: 0.26, across: 0.465, zoom: 1.45, strip: 0.42 },
+  thor: { down: 0.261, across: 0.525, zoom: 3.3, strip: 0.8 },
+  hulk: { down: 0.381, across: 0.51, zoom: 1.12, strip: 0.4 },
+  widow: { down: 0.229, across: 0.537, zoom: 2.1, strip: 0.42 },
+  witch: { down: 0.317, across: 0.506, zoom: 1.5, strip: 0.48 },
+};
+export const PORTRAIT = 2.166; // every portrait is this many times taller than it is wide
+export const art = (id: HeroId, level = 1) => {
   const index = HERO_IDS.indexOf(id);
   // Badge centres in the supplied 2481 × 1754 sprite sheet. Size the
   // background to the circular window, independent of the screen density.
@@ -62,8 +75,11 @@ export const art = (id: HeroId) => {
   }[id];
   // Align the eyes at 34px on a 127px-high mobile card, regardless of its width.
   const eyes = { cap: 16.3, iron: 26, hulk: 38.1, witch: 31.7, widow: 22.9, thor: 26.1 }[id];
-  const photo = `--eyes:calc(${eyes}% + ${(34 - 1.27 * eyes).toFixed(1)}px);--photo:url('./portraits/${id}.webp?v=2');--crop:${crop}%;--face-y:${portrait}%;--focal:${focal}%`;
-  return `${badge};${photo};--hc:${HEROES[id].color};--px:${(index % 3) * 50}%;--py:${index > 2 ? 100 : 0}%`;
+  const across = { cap: 57, iron: 47, thor: 62, hulk: 50, widow: 56, witch: 50 }[id];
+  const f = FACES[id];
+  const glow = glowOf(id, level);
+  const photo = `--e:${f.down};--x:${f.across};--z:${f.zoom};--st:${f.strip};--fx:${across}%;--eyes:calc(${eyes}% + ${(34 - 1.27 * eyes).toFixed(1)}px);--photo:url('./portraits/${id}.webp?v=2');--crop:${crop}%;--face-y:${portrait}%;--focal:${focal}%`;
+  return `${badge};${photo};--hc:${glow.ink};--tone:${glow.tone};--px:${(index % 3) * 50}%;--py:${index > 2 ? 100 : 0}%`;
 };
 export const sparks = () =>
   `<div class="embers" aria-hidden="true">${Array.from({ length: 26 }, (_, i) => `<i style="left:${(13 * i + 3) % 100}%;animation-duration:${6 + (i % 8)}s;animation-delay:-${(i * 1.378) % 12}s"></i>`).join('')}</div>`;
@@ -72,6 +88,14 @@ let musicLabel = 'Choose music';
 export const musicButton = () =>
   `<button class="music-button" data-music aria-label="${musicLabel}">${icon('music')}<span>${musicLabel}</span></button>`;
 
+let hushed = false;
+let applyHush = () => {};
+/** In a room full of phones, only the host's plays the soundtrack. Tapping the button still turns it on. */
+export function hushMusic(on: boolean) {
+  if (hushed === on) return;
+  hushed = on;
+  applyHush();
+}
 export function installMusic() {
   const boot = window as Window & { ctdScore?: HTMLAudioElement };
   const audio = boot.ctdScore!;
@@ -102,7 +126,7 @@ export function installMusic() {
       ? 'Choose another track'
       : !audio.src
         ? 'Choose music'
-        : muted
+        : muted || hushed
           ? 'Music off'
           : playing
             ? 'Music on'
@@ -123,7 +147,7 @@ export function installMusic() {
     }
   }
   function start() {
-    if (!audio.src || muted || failed || !audio.paused) return;
+    if (!audio.src || muted || hushed || failed || !audio.paused) return;
     const attempt = ++session;
     // Call play synchronously inside a gesture on browsers that restrict audible autoplay.
     const result = audio.play();
@@ -164,6 +188,7 @@ export function installMusic() {
     if (t.closest('[data-track]')) return picker.click();
     if (!t.closest('[data-music]')) return;
     if (!audio.src || failed) return picker.click();
+    hushed = false;
     if (audio.paused) {
       setMute(false);
       start();
@@ -174,33 +199,35 @@ export function installMusic() {
     }
     refresh();
   });
+  applyHush = () => {
+    if (hushed) {
+      session++;
+      audio.pause();
+    } else start();
+    refresh();
+  };
   refresh();
   start();
 }
 
 export async function cinematic(
   host: HTMLElement,
-  theme: string,
+  theme: 'win' | 'loss' | 'break' | 'power' | 'ultimate',
   title: string,
   sub: string,
   speed: Speed,
   hero?: HeroId,
-  squad?: HeroId[],
 ) {
-  const big = ['win', 'loss', 'break', 'ultimate', 'rally'].includes(theme);
-  const captions: Record<string, string> = {
+  const big = theme !== 'power';
+  const captions = {
     win: 'Victory',
     loss: 'The clock strikes midnight',
     break: 'Incursion detected',
     power: 'Signature move',
     ultimate: 'Ultimate form',
-    rally: 'Together as one',
-    team: 'Backup incoming',
-    destroy: 'Manhattan',
-    doom: 'Doom responds',
   };
   if (big) sfx(theme === 'loss' ? 'lose' : theme === 'break' ? 'unbound' : 'win');
-  else sfx(theme === 'destroy' ? 'boom' : theme === 'doom' ? 'order' : theme === 'team' ? 'rescue' : 'hit');
+  else sfx('hit');
   if (speed === 'instant') return;
   const towers = ['break', 'win', 'loss'].includes(theme)
     ? `<div aria-hidden="true" class="skyline">${Array.from(
@@ -209,17 +236,14 @@ export async function cinematic(
           `<i style="height:${20 + ((i * 37) % 81)}%;--fall:${(i % 2 ? -1 : 1) * (9 + (i % 9))}deg;--delay:${((i * 17) % 10) * 0.08}s"></i>`,
       ).join('')}</div>`
     : '';
-  const team = squad?.length
-    ? `<div class="squad-panels" aria-hidden="true" style="--count:${squad.length}">${squad.map((id, i) => `<i style="${art(id)};--delay:${i * 64}ms"></i>`).join('')}</div>`
-    : '';
-  const html = `<div class="cut ${theme} ${big ? 'major' : ''} ${team ? 'assembled' : ''}" style="${hero ? art(hero) : ''}">
+  const html = `<div class="cut ${theme} ${big ? 'major' : ''}" style="${hero ? art(hero) : ''}">
     ${hero ? '<div class="cut-art power-tile"></div>' : ''}
-    ${towers}${big ? sparks() : ''}${team}<div class="cut-text"><small>${captions[theme] || ''}</small>
+    ${towers}${big ? sparks() : ''}<div class="cut-text"><small>${captions[theme]}</small>
     <div class="cut-title">${safe(title)}</div><div class="cut-sub">${safe(sub)}</div></div>
     ${big ? '<span class="skip-cut">Tap to skip</span>' : ''}</div>`;
   await timedOverlay(
     host,
     html,
-    (big ? 2350 : theme === 'power' ? 1150 : 1220) * (speed === 'fast' ? 0.57 : 1),
+    (big ? 2350 : 1150) * (speed === 'fast' ? 0.57 : 1),
   );
 }

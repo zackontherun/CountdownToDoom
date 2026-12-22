@@ -1,7 +1,7 @@
 // Attack effects on a see-through canvas. Every hero hits in their own way. All of it is light,
 // lines and debris: nothing here draws a character, a weapon or a logo.
 import type { HeroId } from '../core/types';
-import { HEROES } from '../core/data';
+import { glowOf, type Glow } from './glow';
 
 type Dot = {
   x: number;
@@ -168,6 +168,60 @@ export class Strike {
       glow(g, ink, width * (1 - t), 1 - t);
     });
   }
+  /** Energy pulled in from every side. */
+  gather(p: Spot, ink: string, count: number, life: number, reach: number) {
+    const bits = Array.from({ length: this.calm ? Math.ceil(count / 5) : count }, (_, i) => ({
+      a: rnd(TAU),
+      d: reach * rnd(1, 0.5),
+      from: rnd(0.55),
+      w: rnd(3, 0.9),
+      turn: rnd(0.7, -0.7),
+      ink: i % 3 ? ink : '#fff6dc',
+    }));
+    this.add(life, (g, t) => {
+      g.lineCap = 'round';
+      for (const b of bits) {
+        const f = (t - b.from) / (1 - b.from);
+        if (f <= 0) continue;
+        const spot = (k: number) => {
+          const d = b.d * (1 - Math.max(0, k) ** 1.5);
+          const a = b.a + b.turn * k;
+          return { x: p.x + Math.cos(a) * d, y: p.y + Math.sin(a) * d };
+        };
+        trace(g, [spot(f - 0.12), spot(f - 0.06), spot(f)]);
+        g.globalAlpha = Math.min(1, f * 4);
+        g.lineWidth = b.w * (0.5 + f);
+        g.strokeStyle = b.ink;
+        g.stroke();
+      }
+    });
+  }
+  /** A blade of light straight across the screen. */
+  streak(p: Spot, ink: string, life = 700) {
+    this.add(life, (g, t) => {
+      const a = (1 - t) ** 1.7;
+      const half = this.w * (0.35 + 0.75 * ease(Math.min(1, t * 3)));
+      for (const [h, c, k] of [
+        [26, ink, 0.4],
+        [5, '#ffffff', 1],
+      ] as const) {
+        const tall = h * (0.35 + a);
+        const line = g.createLinearGradient(p.x - half, 0, p.x + half, 0);
+        line.addColorStop(0, alpha(c, 0));
+        line.addColorStop(0.5, alpha(c, a * k));
+        line.addColorStop(1, alpha(c, 0));
+        g.fillStyle = line;
+        g.beginPath();
+        g.ellipse(p.x, p.y, half, tall, 0, 0, TAU);
+        g.fill();
+      }
+      flare(g, p, 150 * (0.5 + a * 0.5), ink, a);
+    });
+  }
+  /** Keep drawing something for a while, such as the light round a hero. */
+  hold(life: number, draw: Layer['draw'], delay = 0) {
+    this.add(life, draw, delay);
+  }
   pop(text: string, p: Spot, ink: string, size = 26, life = 760) {
     this.add(life, (g, t) => {
       const s = size * (t < 0.14 ? 0.5 + (t / 0.14) * 0.72 : 1.22 - 0.22 * Math.min(1, (t - 0.14) / 0.12));
@@ -190,8 +244,9 @@ export class Strike {
   }
 
   /** One hero's attack. `power` runs from 0 to 1. */
-  hit(hero: HeroId, from: Spot, to: Spot, power: number, delay = 0) {
-    const ink = HEROES[hero].color;
+  hit(hero: HeroId, from: Spot, to: Spot, power: number, delay = 0, level = 1) {
+    const look: Glow = glowOf(hero, level);
+    const ink = look.ink;
     const big = 0.55 + power * 0.9;
     const land = (after: number) =>
       window.setTimeout(() => {
@@ -202,7 +257,8 @@ export class Strike {
     const spark = (life: number, r: number, after = 0) =>
       this.add(life, (g, t) => flare(g, to, r * big * (1 - t * 0.5), ink, (1 - t) ** 1.6), delay + after);
 
-    if (hero === 'thor') {
+    // Captain America gets lightning too, once he's worthy of it.
+    if (hero === 'thor' || (hero === 'cap' && level > 2)) {
       const sky = { x: to.x + rnd(90, -90), y: -20 };
       let lines: Spot[][] = [];
       let drawn = -1;
@@ -224,23 +280,26 @@ export class Strike {
           const a = (1 - t) ** 0.7 * (frame % 2 ? 0.55 : 1);
           lines.forEach((line, i) => {
             trace(g, line);
-            glow(g, ink, (i ? 1.3 : 3.1) * big, a);
+            glow(g, i ? look.spark : ink, (i ? 1.3 : 3.1) * big, a);
           });
         },
         delay,
       );
-      spark(300, 95);
-      land(20);
-    } else if (hero === 'iron') {
+      if (hero === 'thor') {
+        spark(300, 95);
+        land(20);
+      }
+    }
+    if (hero === 'iron') {
       this.add(
         230,
         (g, t) => {
           const head = mix(from, to, Math.min(1, t * 6));
           trace(g, [from, head]);
-          glow(g, '#ffb14a', (1 - t) * 9 * big, 1 - t);
+          glow(g, look.spark, (1 - t) * 9 * big, 1 - t);
           trace(g, [from, head]);
           glow(g, ink, (1 - t) * 4 * big, 1 - t);
-          flare(g, from, 52 * big * (1 - t), '#ffd890', 1 - t);
+          flare(g, from, 52 * big * (1 - t), look.spark, 1 - t);
         },
         delay,
       );
@@ -281,7 +340,7 @@ export class Strike {
           for (let i = 0; i <= 26; i++) line.push(at(tail + ((head - tail) * i) / 26));
           trace(g, line);
           glow(g, ink, 4.2 * big, 1 - t * t);
-          flare(g, at(head), 34 * big, '#bcd3ff', 1 - t * t);
+          flare(g, at(head), 34 * big, look.spark, 1 - t * t);
         },
         delay,
       );
@@ -308,14 +367,14 @@ export class Strike {
             const a = rnd(TAU);
             const r = 62 * big;
             trace(g, crooked(to, { x: to.x + Math.cos(a) * r, y: to.y + Math.sin(a) * r }, 0.2));
-            glow(g, ink, 1.3, (1 - t) * 0.8);
+            glow(g, look.spark, 1.3, (1 - t) * 0.8);
           }
         },
         delay + 100,
       );
       spark(260, 70, 80);
       land(90);
-    } else {
+    } else if (hero === 'witch') {
       const turn = rnd(TAU);
       this.add(
         380,
@@ -334,7 +393,7 @@ export class Strike {
               line.push({ x: p.x + nx * s, y: p.y + ny * s });
             }
             trace(g, line);
-            glow(g, k === 1 ? '#ff3d57' : ink, 2.6 * big, 1 - t);
+            glow(g, k === 1 ? look.spark : ink, 2.6 * big, 1 - t);
           }
           g.beginPath();
           for (let i = 0; i <= 6; i++) {
@@ -342,7 +401,7 @@ export class Strike {
             const r = 66 * ease(t) * big;
             g[i ? 'lineTo' : 'moveTo'](to.x + Math.cos(a) * r, to.y + Math.sin(a) * r);
           }
-          glow(g, '#ff3d57', 2.4 * (1 - t), t > 0.3 ? 1 - t : 0);
+          glow(g, look.spark, 2.4 * (1 - t), t > 0.3 ? 1 - t : 0);
         },
         delay,
       );

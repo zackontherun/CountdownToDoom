@@ -1,7 +1,5 @@
 import './styles.css';
 import './cinema.css';
-import './together.css';
-import './guidance.css';
 import { art, cinematic, icon, installMusic, musicButton, sparks } from './presentation';
 import { savedParty, partyUI, guide } from './party';
 import { aiChooseAction } from '../core/ai';
@@ -16,7 +14,8 @@ import type {
   Action, FightTarget, GambitId, GameEvent, GameState, HeroId, HeroState, LocId, OrderAction, OrderId, Seat,
 } from '../core/types';
 import { createBoard, type BoardView, type Highlight } from './board';
-import { frontDoor, incoming, me } from './door';
+import { frontDoor, incoming } from './door';
+import { me } from './me';
 import { banner, setSound, sfx, showRoll, skipAnimations, toast, unlockAudio, type Speed } from './fx';
 
 // ---------------------------------------------------------------- storage
@@ -130,7 +129,7 @@ installMusic();
 const party = partyUI(elParty,{
   title:()=>show('title'), dialog:openModal, close:closeModal, speed:()=>app.settings.speed,
   reduce:()=>app.settings.reduceMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-  banner:elBanner, dice:elDice,
+  say, enter:()=>{ if (app.screen !== 'party') show('party'); },
 });
 function say(msg: string) {
   toast(elToast, msg);
@@ -169,7 +168,9 @@ const ICON_EYE_OFF = '<svg viewBox="0 0 48 48" class="cover-ic" aria-hidden="tru
 const ICON_CHECK = '<svg viewBox="0 0 48 48" class="cover-ic" aria-hidden="true"><circle cx="24" cy="24" r="20" fill="none" stroke="currentColor" stroke-width="3.5"/><path d="M14 25l7 7 13-15" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const HN = (h: HeroId) => HEROES[h].name;
 
-document.addEventListener('pointerdown', () => unlockAudio(), { capture: true });
+// An iPhone only takes a touch as permission to make sound once the finger lifts.
+for (const event of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'])
+  document.addEventListener(event, () => unlockAudio(), { capture: true, passive: true });
 for (const ov of [elDice, elBanner]) ov.addEventListener('click', () => skipAnimations());
 
 // ---------------------------------------------------------------- screens
@@ -1607,6 +1608,9 @@ else boot(hot?.data);
   },
   get door() {
     return door;
+  },
+  get party() {
+    return party;
   },
   setSpeed(v: Speed) {
     app.settings.speed = v;

@@ -139,9 +139,9 @@ const voices: Record<HeroId, (p: number) => void> = {
   widow: (p) => {
     for (let i = 0; i < 3; i++) {
       note('square', 1900 - i * 160, 240, 0.055, 0.09, { at: i * 0.046 });
-      air('highpass', 5200, 3000, 0.05, 0.17, { at: i * 0.046 });
+      air('highpass', 5200, 3000, 0.05, 0.13, { at: i * 0.046 });
     }
-    note('sine', 128, 46, 0.26, 0.6 + 0.3 * p, { at: 0.09 });
+    note('sine', 128, 46, 0.26, 0.45 + 0.15 * p, { at: 0.09 });
     air('bandpass', 3400, 2600, 0.16, 0.14, { q: 9, at: 0.1, wet: 0.4 });
   },
   // a chord pulled out of shape
@@ -155,6 +155,7 @@ const voices: Record<HeroId, (p: number) => void> = {
 };
 
 export const sound = {
+  boom,
   /** A hero lands a hit. `climb` walks up the scale as a run builds. */
   hit(hero: HeroId, power: number, climb = -1) {
     voices[hero](power);
@@ -187,9 +188,9 @@ export const sound = {
     note('square', urgent ? 1760 : 1240, urgent ? 1500 : 1000, 0.04, urgent ? 0.2 : 0.11);
     air('highpass', 4200, 3600, 0.02, urgent ? 0.2 : 0.12);
   },
-  heart() {
-    note('sine', 74, 40, 0.16, 0.7);
-    note('sine', 66, 36, 0.2, 0.55, { at: 0.17 });
+  heart(vol = 1) {
+    note('sine', 74, 40, 0.16, 0.7 * vol);
+    note('sine', 66, 36, 0.2, 0.55 * vol, { at: 0.17 });
   },
   shatter() {
     boom(1.3);
@@ -217,6 +218,36 @@ export const sound = {
     note('sawtooth', f * 2, f * 1.7, 0.16, 0.2, { wet: 0.6 });
     note('sawtooth', f * 2.03, f * 1.66, 0.16, 0.16);
     note('sine', f * 1.5, f * 1.3, 0.14, 0.4);
+  },
+  /** Dice in a cupped hand. */
+  rattle(count: number) {
+    for (let i = 0; i < Math.min(14, 5 + count); i++)
+      air('bandpass', 1900 + Math.random() * 1700, 1300, 0.045, 0.55, { q: 2, at: Math.random() * 0.5 });
+  },
+  /** They stop. The more hits, the brighter it rings. */
+  clack(hits: number) {
+    for (let i = 0; i < 3; i++) air('bandpass', 2600 - i * 300, 1500, 0.05, 0.75, { q: 1.6, at: i * 0.03 });
+    note('sine', 210, 120, 0.07, 0.3);
+    if (hits > 3) note('triangle', step(hits % 9), step(hits % 9), 0.34, 0.2, { at: 0.06, wet: 0.5 });
+  },
+  shield() {
+    [523, 784, 1175].forEach((f, i) => note('sine', f, f * 1.01, 0.5, 0.24 / (i + 1), { wet: 0.8, attack: 0.01 }));
+    air('bandpass', 900, 2400, 0.22, 0.4, { q: 2, wet: 0.4 });
+  },
+  /** Doom gets his way. */
+  doom() {
+    note('sawtooth', 110, 55, 0.6, 0.26, { wet: 0.5 });
+    note('sawtooth', 116.5, 58, 0.6, 0.2, { wet: 0.4 });
+    note('sine', 82, 34, 0.5, 0.6);
+    air('lowpass', 900, 120, 0.4, 0.3, { wet: 0.4 });
+  },
+  portal() {
+    air('bandpass', 300, 3000, 0.7, 0.4, { q: 4, attack: 0.3, wet: 0.7 });
+    [247, 311.1, 370].forEach((f, i) => note('sine', f, f * 1.5, 0.8, 0.13, { at: i * 0.07, attack: 0.15, wet: 0.8 }));
+  },
+  turn() {
+    note('triangle', 329.6, 329.6, 0.22, 0.28, { wet: 0.4 });
+    note('triangle', 493.9, 493.9, 0.36, 0.28, { at: 0.11, wet: 0.5 });
   },
   tap() {
     note('sine', 520, 660, 0.07, 0.2);

@@ -1,61 +1,194 @@
+// Hints for people on their first game, and the short practice round. A hint is a decent idea,
+// never the best one. It doesn't watch your friends' energy, plan combos or time an Ultimate.
+import { HEROES } from './data';
+import { average, combo, COST } from './heroes';
 import {
-  canPlay,
+  allowed,
   createParty,
+  current,
   currentPlayer,
-  diceCount,
-  playParty,
-  ticks,
-  type Move,
+  floorOf,
+  hitFor,
+  minutesLeft,
+  need,
+  partnersFor,
+  place,
+  planMinutes,
+  playerName,
+  poolOf,
+  tick,
+  totalOf,
+  play,
   type Party,
+  type Step,
 } from './party';
+import { seedRng } from './rng';
+import { plans } from './world';
 
-// Keep the same engine in focus until it falls. Pick the weakest surviving
-// one for the next objective, including when a phone rejoins from a saved game.
+/** The engine a new team should keep hitting: the one that's closest to breaking. */
 export function focus(s: Party, preferred?: number) {
-  if (s.phase !== 'engines') return -1;
+  if (s.phase !== 'engines') return preferred !== undefined && s.rifts[preferred]?.hp ? preferred : -1;
   if (preferred !== undefined && s.engines[preferred]?.hp) return preferred;
-  return s.engines.reduce((i, e, k, a) => (e.hp && (!a[i].hp || e.hp < a[i].hp) ? k : i), 0);
+  return s.engines.reduce((b, e, i) => (e.hp && (b < 0 || e.hp < s.engines[b].hp) ? i : b), -1);
 }
 
-export type Action = Exclude<Move, 'rewind' | 'salvo'>;
-export function suggest(s: Party, target: number): Action {
-  const fin = s.phase === 'final';
-  const life = (fin ? s.boss : s.engines[target].hp) + s.armor;
-  const left = s.limit - s.clock;
-  const cost = ticks(s);
-  const urgent = left <= cost;
-  const player = currentPlayer(s);
-  // A last attack can win immediately. Don't spend the last minute helping
-  // someone who won't get a turn. Wanda's power can also buy an extra minute.
-  const canFinish =
-    fin &&
-    life <=
-      2 * diceCount(s, player.ready) +
-        (player.ready && player.id === 'thor' ? 2 : 0) +
-        (player.ready && player.id === 'hulk' ? diceCount(s, true) : 0);
-  if (urgent && player.ready && player.id === 'witch' && s.clock) return 'power';
-  if (canPlay(s, 'assist', target) && cost > 1 && left > 1) {
-    if (urgent && !canFinish && s.ap === 1) return 'assist';
-    if (!urgent && s.ap === 1 && !(fin && life <= 4)) return 'assist';
-  }
-  if (player.ready && (fin || life > 2 || urgent)) return 'power';
-  return 'strike';
+export type Hint = { step: Step; why: string };
+export function hint(s: Party, target?: number): Hint {
+  const p = currentPlayer(s);
+  const at = focus(s, target);
+  const try_ = (step: Step, why: string): Hint | null => (allowed(s, step) ? { step, why } : null);
+  const pool = average({ dice: s.players.reduce((v, _, i) => v + poolOf(s, i, 'push'), 0) });
+  const cost = tick(s) + planMinutes(s);
+  // Easy to spot: a friend sitting on two or more.
+  const partner = partnersFor(s).find(({ q }) => q.energy >= 2);
+  const last = minutesLeft(s) <= cost;
+  return (
+    (s.stage === 3 && (pool > s.boss || last || s.boss <= floorOf(s))
+      ? try_({ do: 'push' }, 'Everyone together can probably finish him now.')
+      : null) ??
+    (planMinutes(s) >= 2 && s.ap === 1
+      ? try_({ do: 'block' }, `${plans[s.plan].name} would cost you ${planMinutes(s)} more minutes.`)
+      : null) ??
+    (partner
+      ? try_({ do: 'combo', at, with: partner.i }, `${playerName(partner.q)} has energy too. Ask them.`)
+      : null) ??
+    (p.energy >= COST.power && !(s.stage === 1 && average(hitFor(s, 'power')) < need(s))
+      ? try_({ do: 'power', at }, `${HEROES[p.id].power.name} hits harder than a normal attack.`)
+      : null) ??
+    try_({ do: 'attack', at }, `Hit ${place(s, at)} and get 1 energy.`) ??
+    try_({ do: 'push' }, 'Only the whole team can finish him.') ?? { step: { do: 'block' }, why: 'Stop Doom’s plan.' }
+  );
 }
+/** Names for a combo button. */
+export const pairWith = (s: Party, i: number) => combo(s.players[current(s)].id, s.players[i].id);
 
-// Five decisions on a short practice board. This uses real dice, bonuses,
-// turn handoff and vote rules but never reads or writes a live game.
-export function rehearsal(step: number, vote: 'salvo' | 'rewind' = 'salvo') {
-  const game = createParty(
+// ---------------------------------------------------------------- the five-tap practice
+// Real rules and real dice on a small board. Each lesson starts from a set position, so it always
+// shows what it says it will. Nothing here touches a saved game.
+export type Lesson = { title: string; text: string; step: Step; make: () => Party };
+const start = () => {
+  const s = createParty(
     [
       { id: 'cap', name: '' },
       { id: 'iron', name: '' },
     ],
-    124,
+    7,
+    { level: 'casual', timeline: 'home', festive: false },
   );
-  game.engines[0].max = game.engines[0].hp = 5;
-  game.engines[1].max = game.engines[1].hp = 8;
-  game.boss = game.maxBoss = 8;
-  const path: Move[] = ['power', 'assist', 'power', vote, 'strike'];
-  for (const move of path.slice(0, step)) playParty(game, move, focus(game));
-  return game;
-}
+  s.engines.forEach((e, i) => (e.hp = e.max = [6, 14, 16][i]));
+  s.deck = [];
+  s.nextEvent = 99;
+  s.quest.state = 'failed';
+  s.players.forEach((p) => (p.energy = 2));
+  return s;
+};
+/** Find dice that tell the story. The search is fixed, so everyone gets the same ones. */
+const rig = (make: (seed: number) => Party, good: (s: Party) => boolean) => {
+  for (let seed = 1; seed < 400; seed++) {
+    const s = make(seed);
+    if (good(s)) return s;
+  }
+  throw Error('No lesson found');
+};
+const second = () =>
+  rig(
+    (seed) => {
+      const s = start();
+      s.rng = seedRng(seed);
+      play(s, { do: 'attack', at: 0 });
+      return s;
+    },
+    (s) => {
+      if (!s.roll || totalOf(s.roll) !== 3) return false;
+      const after = structuredClone(s);
+      play(after, { do: 'jump', by: 1 });
+      return after.engines[0].hp === 0;
+    },
+  );
+export const lessons: Lesson[] = [
+  {
+    title: 'Hit an engine',
+    text: 'Three engines power Doom’s shield. Break any two of them before midnight.',
+    step: { do: 'attack', at: 0 },
+    make: () =>
+      rig(
+        (seed) => {
+          const s = start();
+          s.rng = seedRng(seed);
+          return s;
+        },
+        (s) => {
+          const next = structuredClone(s);
+          play(next, { do: 'attack', at: 0 });
+          return JSON.stringify(next) === JSON.stringify(second());
+        },
+      ),
+  },
+  {
+    title: 'Jump in for a friend',
+    text: 'Three hits won’t break it. On any roll, a teammate can spend 1 energy to help. You’re Iron Man now.',
+    step: { do: 'jump', by: 1 },
+    make: second,
+  },
+  {
+    title: 'Block Doom’s plan',
+    text: 'Every turn costs 1 minute, and Doom always has a plan. This one costs 2 more. Use your last move to stop it.',
+    step: { do: 'block' },
+    make: () => {
+      const s = second();
+      play(s, { do: 'jump', by: 1 });
+      s.plan = 'surge';
+      return s;
+    },
+  },
+  {
+    title: 'Decide together',
+    text: 'The multiverse is breaking, so expect surprises. On your own phones, votes stay secret until everyone’s in.',
+    step: { do: 'pick', option: 0, who: -1 },
+    make: () => {
+      const s = second();
+      play(s, { do: 'jump', by: 1 });
+      s.event = {
+        id: 'cities',
+        scene: { A: 0, B: 1, a: 'Captain America', b: 'Iron Man', luck: 50, final: false, n: 2 },
+      };
+      return s;
+    },
+  },
+  {
+    title: 'Finish him together',
+    text: 'Nobody beats Doom alone. Everyone goes once. Tap as the ring closes to hit harder.',
+    step: { do: 'join', by: 0, grade: 3 },
+    make: () =>
+      rig(
+        (seed) => {
+          const s = start();
+          s.phase = 'final';
+          s.stage = 3;
+          s.engines[0].hp = s.engines[1].hp = 0;
+          s.plates = 0;
+          s.boss = 9;
+          s.maxBoss = 30;
+          s.rifts = [
+            { hp: 0, max: 5 },
+            { hp: 0, max: 5 },
+          ];
+          s.players.forEach((p) => {
+            p.ult = false;
+            p.level = 3;
+          });
+          s.rng = seedRng(seed);
+          play(s, { do: 'push' });
+          play(s, { do: 'join', by: 1, grade: 2 });
+          return s;
+        },
+        (s) =>
+          [5, 6].includes(s.together!.total) &&
+          [0, 1, 2, 3].every((grade) => {
+            const next = structuredClone(s);
+            play(next, { do: 'join', by: 0, grade });
+            return next.winner === 'heroes';
+          }),
+      ),
+  },
+];

@@ -1,480 +1,99 @@
-import { focus, rehearsal, suggest, type Action } from '../core/guidance';
-import { replay } from '../core/table';
-import { Phones, invite, newTicket, restoreTicket, joinCode, validCode } from './phones';
-import { connectView, roomView, mission } from './room-view';
-import { fire } from './impact';
+// Runs Party on screen: plays each step back as a short scene, takes input, and keeps rooms moving.
+import './battle.css';
 import { HEROES, HERO_IDS, LOCATIONS } from '../core/data';
+import { greetings } from '../core/doom';
+import { events as EVENTS } from '../core/events';
+import { focus, hint as hintFor, lessons, type Hint } from '../core/guidance';
 import {
+  allowed,
+  canJump,
   createParty,
-  currentPlayer,
-  nextPlayer,
+  current,
+  eventOf,
+  joining,
+  minutesLeft,
+  play,
   playerName,
-  diceCount,
-  down,
-  playParty,
-  canPlay,
-  powerInfo,
-  rewind,
-  rewards,
-  round,
-  salvo,
-  ticks,
+  totalOf,
+  xpGoal,
+  type Beat,
   type Party,
   type Seat,
-  type Move,
-  type Beat,
+  type Setup,
+  type Step,
 } from '../core/party';
+import { kits } from '../core/heroes';
+import { pilot, skills } from '../core/pilot';
+import { seedRng } from '../core/rng';
+import { Follower, pack, type Played, type Table } from '../core/table';
 import type { HeroId } from '../core/types';
-import { sfx, showRoll, type Speed } from './fx';
-import { icon, art, safe, cinematic, musicButton } from './presentation';
+import { levels, moods, plans, timelines, type Level, type TimelineId } from '../core/world';
+import { Arena } from './arena';
+import { aura } from './aura';
+import { glowOf } from './glow';
+import { me as myself, rename } from './me';
+import { type Speed } from './fx';
+import { invite, joinCode, newTicket, Phones, restoreTicket, validCode } from './phones';
+import { FACES, hushMusic, PORTRAIT, safe } from './presentation';
+import { finished, surprise, unlocked } from './record';
+import { connectView, roomView } from './room-view';
+import { sound } from './sound';
+import {
+  asking,
+  brag,
+  credits,
+  crew,
+  face,
+  form,
+  glimpse,
+  goal,
+  guide,
+  heroCard,
+  hintButton,
+  look,
+  mine,
+  moves,
+  name,
+  plan,
+  results,
+  rollControls,
+  roster,
+  rulesPicker,
+  sheet,
+  targets,
+  together,
+  topBar,
+  tray,
+  watching,
+  whole,
+  type View,
+} from './views';
 
-const key = 'ctd-party-v1';
+export { guide };
+const KEY = 'ctd-party-v2';
+const RULES = 'ctd-party-rules-v1';
+type Rules = { level: Level; world: TimelineId | ''; festive: boolean; squad?: Seat[] };
+
+const inkOf = (p: { id: HeroId; level: number }) => glowOf(p.id, p.level).ink;
 export function savedParty(): Party | null {
   try {
-    const s = JSON.parse(localStorage.getItem(key) || 'null') as Party | null;
-    return s?.version === 1 &&
+    localStorage.removeItem('ctd-party-v1'); // the old rules can't be carried on with the new ones
+    const s = JSON.parse(localStorage.getItem(KEY) || 'null') as Party | null;
+    return s?.version === 2 &&
       s.phase !== 'end' &&
+      Array.isArray(s.players) &&
       s.players.length >= 2 &&
-      s.players.length <= 6 &&
-      s.players.every((p) => HERO_IDS.includes(p.id) && typeof p.name === 'string')
+      s.players.every((p) => HERO_IDS.includes(p.id) && typeof p.name === 'string') &&
+      s.setup.level in levels &&
+      s.setup.timeline in timelines
       ? s
       : null;
   } catch {
     return null;
   }
 }
-export const guide = `<div class="rules quick-rules"><h2>One team against Doom</h2>
-  ${mission}
-  <button data-p="practice" class="gold">${icon('play')} Learn in 5 taps</button>
-  <h3>On your turn</h3>
-  <p>The gold engine is your target. Tap another engine to switch. <b>The gold button suggests a move.</b> You can also pick either move below it.</p>
-  <p><b>Attack</b> rolls dice. Each star takes one health off the target. Armour blocks stars first.</p>
-  <p><b>Power hit</b> rolls more dice and uses your hero’s special ability.</p>
-  <p><b>Team up</b> blocks Doom’s extra effect and gives the next player two extra dice. It deals no damage.</p>
-  <p>Take your time. Only finishing a turn costs time. Power hit and Team up each work once before the shield breaks and once after.</p>
-  <h3>On a friend’s turn</h3>
-  <p>Call out a plan. On your own phone you can also tap an engine to suggest it. The active player decides.</p>
-  <p>When the shield breaks, everyone votes to hit Doom or add time. Voting uses no moves.</p></div>`;
-
-function progress(s: Party) {
-  const done = down(s);
-  const stages = ['1st engine', '2nd engine', 'Doom'];
-  return `<div class="pathway" aria-label="${done} of 2 engines destroyed. ${done === 2 ? 'Shield down' : 'Doom is shielded'}">
-    ${stages
-      .map((title, i) => {
-        const complete = i < done || s.winner === 'heroes';
-        return `<span class="${complete ? 'done' : i === done ? 'now' : ''}">${icon(complete ? 'yes' : i === 2 && done < 2 ? 'shield' : 'bolt')}${title}</span>`;
-      })
-      .join('<i></i>')}
-  </div>`;
-}
-
-// A miniature version of the real board. Only the next lesson is actionable.
-// Recompute each small example on demand so there is no parallel save state.
-function practice(step: number, choice: 'salvo' | 'rewind' = 'salvo') {
-  const s = rehearsal(step, choice),
-    hero = currentPlayer(s);
-  const next = `data-p="practice" data-step="${step + 1}"`;
-  const attack = (move: 'power' | 'strike') =>
-    `<button class="gold" ${next} data-choice="${choice}">${icon(move === 'power' ? 'bolt' : 'dice')}${move === 'power' ? 'Power hit' : 'Attack'} · ${diceCount(s, move === 'power')} dice</button>`;
-  const sample = step === 1 ? rehearsal(0) : null;
-  const roll = sample ? playParty(sample, 'power', focus(sample)).find((b) => b.kind === 'dice') : null;
-  const titles = [
-    'Break Doom’s shield',
-    'Give your friend a boost',
-    'Iron Man takes over',
-    'Shield down. Team vote!',
-    'Finish Doom',
-    'You won together',
-  ];
-  const captions = [
-    'Destroy any 2 engines, then beat Doom before midnight. Roll to hit the gold target.',
-    '5 stars = 5 damage. One engine down! Use your second move to save a minute and give Iron Man 2 extra dice.',
-    'After two moves, pass the turn. You saved 1 minute, so the clock went from 11 to 10. Hit the next engine.',
-    '8 damage! Both engines are down. Your powers recharge. Everyone gets a vote and it costs no moves.',
-    `${choice === 'salvo' ? 'The team dealt ' + salvo(s) + ' damage.' : 'The team gained a minute.'} Iron Man still has a move. Get Doom to zero to win.`,
-    'In a full game, keep hitting the same engine until it breaks. Destroy two, then defeat Doom before midnight.',
-  ];
-  const options =
-    step === 1
-      ? `<button class="gold" ${next}>${icon('shield')}Team up</button>`
-      : step === 3
-        ? `<div class="trial-vote"><button class="btn" ${next} data-choice="salvo">Team strike <small>−${salvo(s)} health</small></button>
-    <button class="btn" ${next} data-choice="rewind">More time <small>+${rewind(s)} min</small></button></div>`
-        : step === 5
-          ? `<button class="gold" data-m="close">${icon('yes')}Got it</button>`
-          : attack(step === 4 ? 'strike' : 'power');
-  return `<section class="practice">
-    <div class="p-over">${step === 5 ? 'Practice complete' : 'Practice · ' + (step + 1) + ' of 5'}</div>
-    ${progress(s)}
-    <h2>${titles[step]}</h2>
-    ${
-      step < 3
-        ? `<div class="trial-sites">${s.engines.map((e, i) => `<div class="${e.hp ? (focus(s) === i ? 'selected' : '') : 'down'}">${reactor(i + 10)}<strong>${LOCATIONS[e.loc].name}</strong><span>${e.hp ? e.hp + ' health' : 'Destroyed'}</span></div>`).join('')}</div>`
-        : `<div class="trial-dial">DOOM<strong>${s.boss}</strong>${s.boss ? 'health' : 'defeated'}</div>`
-    }
-    ${step < 5 ? `<div class="trial-actor">${avatar(hero.id)}<b>${name(hero)}</b> · ${s.ap} move${s.ap === 1 ? '' : 's'} left</div>` : ''}
-    ${roll ? `<div class="sample-roll" aria-hidden="true">${roll.dice.map((v) => `<i>${'✸'.repeat(v)}</i>`).join('')}</div>` : ''}
-    <p role="status">${captions[step]}</p>
-    ${options}
-  </section>`;
-}
-const avatar = (id: HeroId) => `<i class="portrait power-tile" aria-hidden="true" style="${art(id)}"></i>`;
-const name = (p: Seat) => safe(playerName(p));
-const bar = (value: number, max: number) =>
-  `<i class="meter"><i style="width:${(value / max) * 100}%"></i></i>`;
-const meter = (
-  s: Party,
-) => `<div class="p-clock ${s.limit - s.clock <= 4 ? 'critical' : ''}" aria-label="${s.limit - s.clock} minutes to midnight. You lose at zero.">
-   <div>${icon('time')}<b>Midnight in</b><strong>${s.limit - s.clock} <small>min</small></strong></div>
-   <div class="ticks">${Array.from({ length: s.limit }, (_, i) => `<i class="${i >= s.limit - s.clock ? '' : s.phase !== 'end' && i >= s.limit - s.clock - ticks(s) ? 'pending' : 'spent'}"></i>`).join('')}</div></div>`;
-const head = (s?: Party) => `<header class="p-head">
-  <button data-p="${s ? 'menu' : 'home'}" class="p-plain" aria-label="${s ? 'Game menu' : 'Back to title'}">${icon(s ? 'menu' : 'back')}</button>
-  <div class="p-brand">${s ? `Round ${round(s)}` : 'Party Mode'}</div>${s ? meter(s) : '<span class="p-spacer"></span>'}
-  ${musicButton()}<button data-p="help" class="p-plain" aria-label="How to play">${icon('help')}</button></header>`;
-function setup(players: Seat[]) {
-  const n = players.length;
-  return `<div class="party-page roster-page">${head()}
-    <div class="roster-inner"><h1>Choose your team</h1>
-    <div class="headcount" role="group" aria-label="Players on one screen"><b>Players</b>
-    ${[2, 3, 4, 5, 6].map((count) => `<button data-p="size" data-size="${count}" aria-pressed="${count === n}">${count}</button>`).join('')}</div>
-    <p>One hero each. Tap to change heroes. Names are optional.</p>
-    <div class="roster">${HERO_IDS.map((id) => {
-      const d = HEROES[id],
-        seat = players.find((p) => p.id === id);
-      return `<article class="p-card ${seat ? 'on' : ''}" style="${art(id)}">
-        <button class="roster-pick" data-p="pick" data-id="${id}" aria-pressed="${!!seat}">
-          <span class="card-art power-tile"></span><span class="card-check">${icon(seat ? 'yes' : 'plus')}</span>
-          <span class="card-words">${avatar(id)}<small>${d.role}</small><strong>${d.name}</strong>
-          <b>${d.power.name}</b><span>${powerInfo(id, false).detail}</span></span>
-        </button>
-        ${
-          seat
-            ? `<input type="text" autocomplete="off" maxlength="16" data-seat="${id}" aria-label="Player name for ${d.name}" value="${safe(seat.name)}" placeholder="Player ${players.indexOf(seat) + 1} name">`
-            : `<button class="add-seat" data-p="pick" data-id="${id}">Add to team</button>`
-        }
-        </article>`;
-    }).join('')}</div>
-    <div class="launch"><div><b>${n} selected</b><span>${n < 2 ? 'Choose at least two heroes' : 'Two moves each, then pass the screen.'}</span></div>
-      <button class="gold" data-p="start" ${n < 2 ? 'disabled' : ''}>Start game ${icon('right')}</button>
-    </div></div></div>`;
-}
-
-function reactor(i: number) {
-  return `<svg class="reactor" aria-hidden="true" viewBox="0 0 150 158">
-    <defs><linearGradient id="steel${i}" x1="0" y1="0" x2="1" y2="0">
-      <stop stop-color="#0b101b"/><stop offset=".24" stop-color="#69889a"/><stop offset=".35" stop-color="#0a2038"/><stop offset=".6" stop-color="#032327"/><stop offset=".88" stop-color="#ccffed"/><stop offset="1" stop-color="#183949"/>
-    </linearGradient></defs>
-    <g stroke="#061420" stroke-width="2" fill="url(#steel${i})">
-      <path d="m10 133 33-17h64l33 17-11 13H21Z"/><path d="m31 123 18-62 9 23-2 21h38l-2-21 9-23 18 62-18 9H49Z"/>
-      <path d="m52 117 10-82 13-24 13 24 10 82-23 13z"/>
-    </g><path d="M75 113V42m-9 69 2-37m16 37-2-37" stroke="currentColor" stroke-width="4"/>
-    <circle class="fuel" cx="75" cy="36" r="12" fill="currentColor"/>
-    <path d="M75 35V0" stroke="currentColor" stroke-width="4"/>
-    <g fill="none" stroke="currentColor" stroke-width="2.4">
-      <ellipse class="orbit" cx="75" cy="68" rx="53" ry="14" transform="rotate(-14 75 68)"/>
-      <ellipse cx="75" cy="127" rx="57" ry="13"/>
-    </g></svg>`;
-}
-function city(s: Party, target: number, wait: boolean, room?: Phones) {
-  if (s.phase === 'final') {
-    const critical = s.boss <= Math.ceil(s.maxBoss / 4);
-    return `<div class="boss-board ${critical ? 'finisher' : ''}" data-zone="-1">
-      <div class="boss-dial" style="--health:${(100 * s.boss) / s.maxBoss}%">
-        <div class="dial-art"></div><i class="life-ring"></i>
-        <span>DOOM</span><strong>${s.boss}</strong><span>health left</span></div>
-      ${bar(s.boss, s.maxBoss)}
-      <span class="p-over">${critical ? 'Final push · Give it everything' : 'Shield down'}</span>
-    </div>`;
-  }
-  return `<div class="sites-row">${s.engines
-    .map((e, i) => {
-      const picks = room?.table.seats.filter((p) => p.online && p.mark === i) || [];
-      const mine = room?.table.seats[room.me].mark === i;
-      const damaged = e.hp > 0 && e.hp <= e.max / 3;
-      return `<button class="p-engine ${target === i ? 'selected' : ''} ${damaged ? 'damaged' : ''}" data-p="target" data-zone="${i}" ${e.hp ? '' : 'disabled'} aria-pressed="${wait ? mine : i === target}">
-    <span class="site-number">${!e.hp ? 'Down' : target === i ? 'Target' : wait ? (mine ? 'Undo pick' : 'Suggest') : 'Tap to aim'}</span>
-    ${reactor(i)}
-    ${picks.length ? `<span class="marks" aria-label="${picks.map(name).join(', ')} suggest this target">${picks.map((m) => avatar(m.id)).join('')}</span>` : ''}
-    <strong>${LOCATIONS[e.loc].name}</strong>
-    <span class="p-health">${e.hp ? `${e.hp} health` : 'Destroyed'}</span>
-    ${bar(e.hp, e.max)}
-    <span class="perk">${!e.hp ? icon('yes') : mine ? 'Your pick' : e.reward === 'short' ? 'Easiest to break' : e.reward === 'time' ? '+2 min if broken' : '+4 dice if broken'}</span>
-  </button>`;
-    })
-    .join('')}</div>`;
-}
-function watching(s: Party, room?: Phones) {
-  const turn = s.turn % s.players.length;
-  return !!room && room.me !== turn && !(room.host && !room.table.seats[turn].online);
-}
-function commands(s: Party, target: number, room?: Phones) {
-  const p = currentPlayer(s),
-    d = HEROES[p.id],
-    next = nextPlayer(s);
-  const fin = s.phase === 'final';
-  const place = fin ? 'Doom' : LOCATIONS[s.engines[target].loc].name;
-  const remaining = s.limit - s.clock,
-    cost = ticks(s);
-  const canHelp = canPlay(s, 'assist', target);
-  const best = suggest(s, target);
-  const wait = watching(s, room);
-  const me = room?.table.seats[room.me];
-  const calls = room?.table.seats.filter((x) => x.online && x.call) || [];
-  const hits = calls.filter((x) => x.call === 'hit').length;
-  const opinions =
-    calls.length === 1
-      ? `${name(calls[0])} suggests ${hits ? 'an attack' : 'Team up'}.`
-      : calls.length
-        ? `Attack · ${hits}  /  Team up · ${calls.length - hits}`
-        : '';
-  const active = room && room.me !== s.turn % s.players.length;
-  const labels = { power: 'Power hit', strike: 'Attack', assist: 'Team up' };
-  const help = cost > 1 ? `Save ${cost - 1} min` : s.plan === 'armor' ? 'Block armour' : 'Stop dice loss';
-  const extra = {
-    cap: `+2 dice for ${name(next)}`,
-    iron: 'Biggest roll',
-    thor: '+2 hits',
-    hulk: 'Doubles hit for 3',
-    widow: 'Reroll blanks',
-    witch: s.clock ? '+1 min' : 'Time already full',
-  }[p.id];
-  const description = {
-    strike: `Roll ${diceCount(s, false)} dice`,
-    power: p.ready ? `${diceCount(s, true)} dice · ${extra}` : fin ? 'Already used' : 'Recharges vs Doom',
-    assist: canHelp
-      ? `${help} · +2 dice for ${name(next)}`
-      : s.countered
-        ? 'Doom blocked'
-        : fin
-          ? 'Already used'
-          : 'Recharges vs Doom',
-  };
-  const urgent = remaining <= cost && s.ap === 1;
-  const suggested =
-    best === 'assist'
-      ? urgent
-        ? 'Team up to keep the clock above zero.'
-        : `Ask ${name(next)} if they want 2 extra dice.`
-      : s.turn === 0 && s.ap === 2
-        ? 'Tap Power hit. Each star deals 1 damage.'
-        : s.armor
-          ? `Doom blocks the first ${s.armor} hit${s.armor === 1 ? '' : 's'}.`
-          : urgent
-            ? 'Last move before midnight. Make it count!'
-            : fin
-              ? p.ready
-                ? 'Your power is back. Use it on Doom.'
-                : 'Bring Doom’s health to zero.'
-              : s.engines[target].hp <= 4
-                ? 'Try to finish this engine.'
-                : 'Keep hitting the gold target.';
-  const advice = wait
-    ? `${next.id === me!.id ? 'You’re next. ' : ''}${fin ? 'Suggest a move.' : me?.mark !== undefined ? 'Your pick is marked. Tap again to undo.' : 'Tap an engine to suggest a target.'}`
-    : suggested;
-  const action = (a: Action) => {
-    const ready = canPlay(s, a, target);
-    const chosen = a === best;
-    const symbol = a === 'power' ? 'bolt' : a === 'strike' ? 'dice' : 'shield';
-    return `<button class="${chosen ? 'best' : ''}" data-p="move" data-move="${a}" ${ready ? '' : 'disabled'}>
-      ${icon(symbol)}<span><b>${labels[a]}${chosen && a !== 'assist' ? `<i> · ${place}</i>` : ''}</b><small>${description[a]}</small></span>${chosen ? icon('right') : ''}
-    </button>`;
-  };
-  const call = (id: 'hit' | 'help', label: string) =>
-    `<button data-p="call" data-call="${id}" aria-pressed="${id === me?.call}">${icon(id === me?.call ? 'yes' : id === 'hit' ? 'bolt' : 'shield')}<span><b>${label}</b><small>${id === 'hit' ? `Hit ${place}` : description.assist}</small></span></button>`;
-  const order: Action[] = ['strike', 'power', 'assist'];
-  return `<div class="command" style="${art(p.id)}">
-    <div class="command-top">
-    ${avatar(p.id)}<div class="active-player"><small>${wait ? 'Playing now' : active ? 'Offline · Play for' : room ? 'Your turn' : s.ap === 2 && s.turn ? 'Pass to' : 'Your turn'}${p.name ? ' · ' + d.name : ''}</small>
-    <strong>${name(p)}</strong></div>
-    <div class="actions-left">${s.ap} move${s.ap === 1 ? '' : 's'} left</div>
-    <button class="p-plain" data-p="log" aria-label="Recent moves">${icon('log')}</button></div>
-    <div class="tip" aria-live="polite">${advice} ${opinions ? `<strong class="chants">${opinions}</strong>` : ''}</div>
-    ${
-      wait
-        ? `<div class="commands calls">${call('hit', 'Suggest attack')}${canHelp ? call('help', 'Suggest team up') : ''}</div>`
-        : `<div class="commands moves">${action(best)}${order
-            .filter((a) => a !== best)
-            .map(action)
-            .join('')}</div>`
-    }
-  </div>`;
-}
-function vote(s: Party, room?: Phones) {
-  const members = room?.table.seats || [];
-  const voted = members.filter((p) => p.vote);
-  const mine = members[room?.me ?? -1]?.vote;
-  const cost = s.ap === 0 ? ticks(s) : 0;
-  const time = s.limit - s.clock - cost;
-  const message = !rewind(s)
-    ? 'You have all your time. Choose Team strike.'
-    : time <= 0
-      ? time + rewind(s) > 0
-        ? 'Choose More time to survive this turn.'
-        : 'Midnight will strike after this vote.'
-      : 'Compare Doom’s health and the time you’ll have left.';
-  const choices = [
-    {
-      move: 'salvo',
-      title: 'Team strike',
-      symbol: 'bolt',
-      benefit: `Hit for ${salvo(s)}`,
-      boss: s.boss - salvo(s),
-      left: time,
-    },
-    {
-      move: 'rewind',
-      title: 'More time',
-      symbol: 'time',
-      benefit: `+${rewind(s)} min`,
-      boss: s.boss,
-      left: time + rewind(s),
-    },
-  ] as const;
-  return `<div class="arena-vote">
-    <div class="p-over">Shield down &nbsp; / &nbsp; Free team vote</div>
-    <h1>Hit Doom or buy time?</h1>
-    <p>${message}</p>
-    <div class="vote-choices">
-      ${choices
-        .map(
-          (
-            o,
-          ) => `<button data-p="move" data-move="${o.move}" aria-pressed="${mine === o.move}" ${o.move === 'rewind' && !rewind(s) ? 'disabled' : ''}>
-        ${icon(mine === o.move ? 'yes' : o.symbol)}<strong>${o.title}</strong><b>${o.benefit}</b>
-        <span>Doom · ${o.boss} health</span><span class="${o.left <= 0 ? 'fatal' : ''}">${o.left <= 0 ? 'Midnight · Lose' : o.left + ' min left'}</span>
-      </button>`,
-        )
-        .join('')}
-    </div>
-    ${cost ? `<small>Time shown after this turn (−${cost} min).</small>` : ''}
-    ${
-      room
-        ? `<div class="voters">${members.map((p) => `<span class="${p.vote ? 'voted' : ''}" aria-label="${name(p)} ${p.vote ? 'voted' : 'waiting'}">${avatar(p.id)}${p.vote ? icon('yes') : ''}</span>`).join('')}</div>
-      <strong role="status">${mine ? 'Vote in · ' : ''}${voted.length} of ${members.length} voted</strong>`
-        : ''
-    }
-    <p>${room ? (mine ? 'You can change your vote until the last player votes.' : 'Vote on your phone. The team’s choice is revealed together.') : 'Point left or right on three. Tap the majority’s choice.'} ${name(currentPlayer(s))} breaks a tie.</p>
-    ${room?.host && mine ? '<button class="btn" data-p="count">Finish vote now</button>' : ''}
-    </div>`;
-}
-function results(s: Party, room?: Phones) {
-  const won = s.winner === 'heroes';
-  const sorted = [...s.players].sort((a, b) => b.damage + 4 * b.assists - (a.damage + 4 * a.assists));
-  const used = new Set<string>();
-  const count = (value: number, word: string) => `${value} ${word}${value === 1 ? '' : 's'}`;
-  const awards = sorted.map((p, i) => {
-    const options: [string, string, number][] = [
-      ['Absolute cinema', `${p.best} damage in one hit`, p.best],
-      ['Best supporting act', `${count(p.assists, 'plan')} blocked`, p.assists * 5],
-      ['Wrecking crew', `${count(p.kills, 'engine')} destroyed`, p.kills * 10],
-      ['Doom’s intern', `${count(p.misses, 'attack')} did no damage`, p.misses * 4],
-      ['Power trip', `${count(p.powers, 'power')} used`, p.powers * 3],
-      ['The closer', 'Landed the final hit', won && p.id === currentPlayer(s).id ? 20 : 0],
-    ];
-    const [label, detail] =
-      i === 0
-        ? ['Team MVP', `${p.damage} damage · ${count(p.assists, 'assist')}`]
-        : options
-            .filter(([title, , points]) => points > 0 && !used.has(title))
-            .sort((a, b) => b[2] - a[2])[0] || ['On the front line', `${p.damage} damage`];
-    used.add(label);
-    return `<li>${avatar(p.id)}<div><b>${name(p)}</b><small>${detail}</small></div><strong>${label}</strong></li>`;
-  });
-  return `<div class="p-results ${won ? 'won' : ''}"><div class="p-over">Round ${round(s)} &nbsp; / &nbsp; ${s.limit - s.clock} min left</div>
-    <h1>${won ? 'Heroes win' : 'Doom wins'}</h1><p>${
-      won
-        ? `${name(currentPlayer(s))} landed the final hit. ${count(s.limit - s.clock, 'minute')} to spare.`
-        : down(s) < 2
-          ? 'Midnight. Doom’s shield held. Try focusing on just two engines.'
-          : `Midnight. Doom had ${s.boss} HP left.`
-    }</p>
-    <ul>${awards.join('')}</ul>
-    <div class="after-credits">${won ? 'The city wakes up to two suns. One of them is getting closer.' : 'In another Manhattan, the clock starts counting backwards.'}</div>
-    <button class="post-link" data-p="credits">${icon('play')} Post-credits scene</button>
-    <div class="row">${
-      room
-        ? room.host
-          ? room.table.seats.every((m) => m.online)
-            ? '<button class="gold" data-p="begin">Rematch</button>'
-            : '<button class="gold" data-p="new-lobby">New room</button>'
-          : '<span>Host can start a rematch</span>'
-        : `<button class="gold" data-p="again">Rematch ${icon('right')}</button><button class="btn" data-p="roster">Change team</button>`
-    }
-      <button class="btn ghost" data-p="home">Title</button></div></div>`;
-}
-function credits(s: Party) {
-  const guest = name(currentPlayer(s));
-  const occasion = new Date().getMonth() === 11 ? 'Christmas dinner' : 'dinner';
-  const friend = name(nextPlayer(s));
-  const options = [
-    [
-      'One extra guest',
-      `Halfway through ${occasion}, a portal opens. <strong>${guest}</strong> steps through.`,
-      `${guest} is already at the table.`,
-      'One question to tell them apart. What do you ask?',
-    ],
-    [
-      'The other group chat',
-      `<strong>${friend}</strong> gets a message from a second version of the group chat.`,
-      `“Whatever you do, don’t let ${guest} open the last present.”`,
-      `${guest}, you’ve got ten seconds. What’s in that box?`,
-    ],
-    [
-      'A very strange receipt',
-      `A dinner bill lands in front of <strong>${guest}</strong>. It’s dated tomorrow.`,
-      `The last item reads “One Manhattan, slightly damaged.” ${friend} has already left.`,
-      `${friend}, what’s your excuse?`,
-    ],
-    [
-      'The wrong timeline',
-      `The lights flicker. Everyone remembers ${occasion} except <strong>${guest}</strong>.`,
-      `In their universe, ${friend} cooked the whole meal.`,
-      `What dish gives away the fake timeline?`,
-    ],
-  ];
-  const [title, opening, twist, question] =
-    options[(s.turn + s.players.length + currentPlayer(s).damage) % options.length];
-  return `<div class="post-scene">
-    <div class="p-over">Road to Secret Wars &nbsp; / &nbsp; Earth 02</div>
-    <h2>${title}</h2>
-    <p>${opening}</p>
-    <p>${twist}</p>
-    <p class="post-question">${question}</p>
-    <button class="gold" data-m="close">Back to results</button>
-  </div>`;
-}
-function board(s: Party, target: number, room?: Phones) {
-  const final = s.phase === 'final',
-    wait = watching(s, room);
-  const danger = s.phase !== 'end' && s.limit - s.clock <= Math.max(4, ticks(s));
-  return `<div class="party-page battlefield ${s.phase} ${danger ? 'danger' : ''}">${head(s)}
-    ${
-      s.phase === 'vote'
-        ? vote(s, room)
-        : s.phase === 'end'
-          ? results(s, room)
-          : `<div class="arena">
-      <div class="objective">
-        ${progress(s)}
-        <h1>${final ? 'Defeat Doom' : down(s) ? 'Destroy one more engine' : 'Destroy any 2 engines'}</h1>
-        <p>${final ? 'Get his health to zero before midnight.' : down(s) ? 'One more and the whole team can hit Doom.' : 'Break his shield so you can hit Doom.'}</p>
-      </div>
-      ${city(s, target, wait, room)}
-      <div class="intel">
-        <div role="status" class="recap">${s.recap ? safe(s.recap) : wait ? 'Your teammate controls the gold target.' : 'Gold marks your target. Tap another to switch.'}</div>
-        <div class="turn-cost">${icon('time')} ${s.ap === 2 ? 'After two moves' : 'After this move'} <b>−${ticks(s)} min${!s.countered && s.plan === 'armor' ? ' · 3 armour' : !s.countered && s.plan === 'drain' ? ' · −2 dice' : ''}</b></div>
-      </div>
-      ${commands(s, target, room)}
-      <div class="turn-order">${s.players
-        .map((_, i) => {
-          const p = s.players[(s.turn + i) % s.players.length];
-          return `<span>${avatar(p.id)}<span>${i === 0 ? 'Now · ' : i === 1 ? 'Next · ' : ''}${name(p)}${room?.table.seats[room.me]?.id === p.id ? ' (you)' : ''}</span></span>`;
-        })
-        .join('')}</div>
-    </div>`
-    }</div>`;
-}
+const GRADE = ['Missed the ring', 'In time', 'Good timing', 'Perfect'];
+const same = (a: number[], b: number[]) => a.map((d, i) => d === b[i]);
 
 export function partyUI(
   root: HTMLElement,
@@ -484,386 +103,1440 @@ export function partyUI(
     close: () => void;
     speed: () => Speed;
     reduce: () => boolean;
-    banner: HTMLElement;
-    dice: HTMLElement;
+    say: (text: string) => void;
+    enter: () => void; // bring this screen to the front
   },
 ) {
-  let state: Party | null = null;
-  let target = 0,
-    busy = false;
+  const ui = document.createElement('div');
+  let arena: Arena | null = null;
+  let screen: '' | 'roster' | 'connect' | 'lobby' | 'battle' = '';
+
+  let state: Party | null = null; // the real position
+  let shown: Party | null = null; // what the screen has caught up to
+  let target = 0;
+  let open: View['open'] = '';
+  let hint: Hint | null = null;
+  let peek = false;
+  let ready = false;
+  let busy = false;
+  let behind = false;
+  let lesson = -1;
+  let turnKey = '';
+  let fresh: string[] = [];
+  let counted = '';
+  let run = 0; // goes up whenever the screen changes, so old scenes stop
+
   let squad: Seat[] = HERO_IDS.slice(0, 4).map((id) => ({ id, name: '' }));
-  let room: Phones | undefined;
-  let connecting = false;
-  let nickname = '',
-    code = '';
-  let revision = 0,
-    seed: number | null = null;
-  const draw = () => {
-    if (connecting || (room && (!state || room.status !== 'live'))) {
-      const content = room ? roomView(room) : connectView(code, nickname);
-      root.innerHTML = `<div class="party-page phone-page">${head()}${content}</div>`;
-    } else root.innerHTML = state ? board(state, target, room) : setup(squad);
+  let rules: Rules = { level: 'casual', world: '', festive: new Date().getMonth() === 11 };
+  try {
+    const saved = JSON.parse(localStorage.getItem(RULES) || 'null') as Rules | null;
+    if (saved && saved.level in levels) {
+      rules = { ...rules, level: saved.level, world: saved.world in timelines ? saved.world : '', festive: !!saved.festive };
+      if (saved.squad?.length && saved.squad.every((p) => HERO_IDS.includes(p.id))) squad = saved.squad;
+    }
+  } catch {
+    /* defaults are fine */
+  }
+  const keepRules = () => {
+    try {
+      localStorage.setItem(RULES, JSON.stringify({ ...rules, squad }));
+    } catch {
+      /* optional */
+    }
   };
-  function resetRoom() {
-    room?.leave();
-    room = undefined;
-    state = null;
-    seed = null;
-    revision = 0;
-    if (joinCode()) history.replaceState(null, '', location.pathname + location.search);
+
+  let room: Phones | undefined;
+  let follower = new Follower();
+  let code = '';
+  let deadline = { key: '', at: 0 };
+  let asked = -1; // whoever we're waiting on for a combo
+  let timer = 0;
+
+  // ---------------------------------------------------------------- the page
+  const $ = <T extends HTMLElement>(q: string) => ui.querySelector<T>(q);
+  const painted = new Map<string, string>();
+  function put(q: string, html: string) {
+    if (painted.get(q) === html) return;
+    const el = $(q);
+    if (!el) return;
+    const tray = el.querySelector('.b-tray'); // already on the table, so it doesn't drop in again
+    const focused = el.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset : null;
+    painted.set(q, html);
+    el.innerHTML = html;
+    if (tray) el.querySelector('.b-tray')?.classList.add('kept');
+    if (focused?.p) {
+      const again = [...el.querySelectorAll<HTMLElement>(`[data-p="${focused.p}"]`)];
+      (again.find((x) => x.dataset.id === focused.id && x.dataset.at === focused.at) ?? again[0])?.focus({ preventScroll: true });
+    }
   }
-  function phones(requested = '') {
-    resetRoom();
-    code = requested;
-    connecting = true;
-    draw();
-    window.scrollTo(0, 0);
+  function mount(kind: typeof screen, again = false) {
+    deps.enter();
+    if (!arena) {
+      arena = new Arena(deps.reduce());
+      root.replaceChildren(arena.el, ui, arena.strike.canvas);
+    }
+    if (screen !== kind || again) {
+      run++;
+      busy = behind = false;
+      screen = kind;
+      painted.clear();
+      ui.className = `party-ui ${kind}`;
+      ui.innerHTML =
+        kind === 'battle'
+          ? `<header class="b-top"></header><div class="b-goal"></div>
+             <div class="b-sky"><p class="b-line" aria-live="polite"></p><div class="b-corner"></div><div class="b-slot"></div></div>
+             <div class="b-plan-row"></div><div class="b-targets"></div>
+             <div class="b-deck"><div class="b-crew"></div><div class="b-coach"></div><div class="b-command"></div></div>
+             <div class="b-over"></div><div class="b-cut" aria-live="polite"></div>
+             <p class="b-link" role="status"></p>`
+          : '<div class="p-body"></div>';
+      window.scrollTo(0, 0);
+      if (kind !== 'battle') arena.idle();
+      wake(kind === 'battle');
+    }
+    if (kind !== 'battle') arena.watch(kind === 'roster' ? null : ui, []);
   }
-  function connect(ticket: ReturnType<typeof newTicket>) {
-    connecting = false;
-    const current = new Phones(ticket, () => {
-      if (room === current) sync();
+  function unmount() {
+    run++;
+    window.clearTimeout(timer);
+    window.clearTimeout(pulse);
+    wake(false);
+    arena?.stop();
+    arena = null;
+    screen = '';
+    painted.clear();
+    root.replaceChildren();
+    state = shown = null;
+    lesson = -1;
+  }
+  // Keep the screen on while a game is going.
+  let lock: { release(): Promise<void> } | null = null;
+  let awake = false;
+  function wake(on: boolean) {
+    awake = on;
+    if (!on) {
+      void lock?.release().catch(() => {});
+      lock = null;
+    } else if (!lock && !document.hidden)
+      void (navigator as { wakeLock?: { request(kind: string): Promise<{ release(): Promise<void> }> } }).wakeLock
+        ?.request('screen')
+        .then((l) => {
+          if (awake) lock = l;
+          else void l.release();
+        })
+        .catch(() => {});
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) lock = null;
+    else if (awake) {
+      wake(true);
+      if (room) onRoom();
+    }
+  });
+  addEventListener('resize', () => arena?.measure());
+
+  const seat = () => (room ? room.me : -1);
+  const view = (): View => ({
+    s: shown!,
+    table: room?.table,
+    me: seat(),
+    target,
+    open,
+    hint,
+    peek,
+    host: !!room?.host,
+    ...(lesson >= 0 ? { lesson: { ...lessons[lesson], index: lesson } } : {}),
+  });
+
+  function paint() {
+    if (!arena || screen !== 'battle' || !shown) return;
+    const s = shown;
+    const v = view();
+    ui.dataset.stage = String(s.phase === 'final' ? s.stage : s.phase === 'end' ? 'end' : 0);
+    ui.classList.toggle('busy', busy);
+    ui.classList.toggle('lesson', lesson >= 0);
+    ui.classList.toggle('mine', !busy && mine(v));
+    // Around one screen, the helpers' buttons take the place of the line of faces.
+    ui.classList.toggle('helping', !busy && lesson < 0 && ((!!s.roll && v.me < 0) || (open === 'combo' && !s.roll)));
+    ui.style.setProperty('--others', String(s.players.length - 1));
+    ui.style.setProperty('--wait', `${levels[s.setup.level].wait}s`);
+    put('.b-top', topBar(v));
+    put('.b-goal', goal(v));
+    put('.b-plan-row', plan(v));
+    put('.b-targets', targets(v));
+    put('.b-crew', crew(v));
+    put('.b-corner', busy ? '' : hintButton(v));
+    put('.b-coach', lesson >= 0 ? `<b>${lessons[lesson].title}</b><p>${lessons[lesson].text}</p>` : '');
+    if (!busy) {
+      put('.b-slot', s.roll ? tray(s, s.roll) : '');
+      put(
+        '.b-command',
+        s.event || s.together || s.phase === 'end'
+          ? ''
+          : s.roll
+            ? rollControls(v)
+            : v.table?.ask && v.me === current(s)
+              ? asking(v)
+              : mine(v)
+                ? moves(v)
+                : watching(v),
+      );
+      put(
+        '.b-over',
+        s.phase === 'end' ? results(v, fresh, true) : s.event ? sheet(v) : s.together ? together(v, ready || (seat() >= 0 && joining(s) === seat())) : '',
+      );
+    }
+    arena.scene(s);
+    const lit = (q: string, seatOf: (el: HTMLElement) => string | undefined, r?: number) =>
+      [...ui.querySelectorAll<HTMLElement>(q)].flatMap((el) => {
+        const p = s.players[Number(seatOf(el))];
+        return p?.level > 1 ? [{ el: el.querySelector('.face') ?? el, hero: p.id, level: p.level, r }] : [];
+      });
+    arena.auras = s.together
+      ? [...lit('.g-line span', (el) => el.dataset.join), ...lit('.g-heart', () => String(joining(s)), innerWidth * 0.3)]
+      : s.phase === 'end'
+        ? []
+        : lit('.b-mate', (el) => el.dataset.seat);
+    const engines = [...ui.querySelectorAll<HTMLElement>('.b-engine')].map((el, i) => ({
+      el,
+      full: s.phase === 'engines' ? s.engines[i].hp / s.engines[i].max : 0,
+    }));
+    ui.classList.toggle('gathering', !!s.together);
+    arena.watch($('.g-dial') ?? $('.b-sky'), engines);
+  }
+  /** Nothing is moving: hand over to whoever's next. */
+  function settle() {
+    if (!shown || !arena) return;
+    paint();
+    if (shown.phase === 'end') {
+      const key = `${shown.seed}:${shown.turn}`;
+      if (counted !== key && lesson < 0) {
+        counted = key;
+        fresh = finished(shown);
+        painted.delete('.b-over');
+        paint();
+      }
+    }
+    announceTurn();
+    ringUp();
+    schedule();
+    heartbeat();
+  }
+  function announceTurn() {
+    const s = shown!;
+    const key = `${s.seed}:${s.turn}`;
+    if (key === turnKey) return;
+    turnKey = key;
+    if (seat() >= 0 && current(s) === seat() && s.phase !== 'end') navigator.vibrate?.([30, 60, 30]);
+  }
+
+  // You can hear it once the shield is down, or when midnight's close. It quickens as time runs out.
+  let pulse = 0;
+  function heartbeat() {
+    window.clearTimeout(pulse);
+    const s = shown;
+    // One phone in a room is enough.
+    if (!s || !arena || screen !== 'battle' || s.phase === 'end' || lesson >= 0 || (room && !room.host)) return;
+    const left = minutesLeft(s);
+    const heat = Math.max(s.phase === 'final' ? 0.2 + 0.2 * (s.stage - 1) : 0, left <= 4 ? 1 - left * 0.18 : 0);
+    if (!heat) return;
+    pulse = window.setTimeout(
+      () => {
+        if (!document.hidden && !s.together) {
+          sound.heart(0.3 + heat * 0.45);
+          arena?.wave(arena.centre(null), 0.1 + heat * 0.16, '#ff5a3c');
+        }
+        heartbeat();
+      },
+      1900 - heat * 1050,
+    );
+  }
+
+  // ---------------------------------------------------------------- pacing
+  let skip: (() => void) | null = null;
+  const pace = () => (deps.speed() === 'instant' ? 0 : deps.speed() === 'fast' ? 0.55 : 1);
+  /** Wait for a scene. A tap moves on. False means the screen has changed. */
+  function hold(ms: number): Promise<boolean> {
+    const mineRun = run;
+    const wait = ms * pace() * (behind ? 0.6 : 1);
+    if (wait <= 0) return Promise.resolve(mineRun === run);
+    return new Promise((done) => {
+      const end = () => {
+        window.clearTimeout(t);
+        if (skip === end) skip = null;
+        done(mineRun === run);
+      };
+      const t = window.setTimeout(end, wait);
+      skip = end;
     });
-    room = current;
-    room.connect();
   }
-  function tryResume() {
-    const saved = restoreTicket(),
-      requested = joinCode();
-    if (saved && (!requested || saved.code === requested)) connect(saved);
-    else if (requested) phones(requested);
-    else return false;
+  const buzz = (p: number | number[]) => !deps.reduce() && navigator.vibrate?.(p);
+  const mate = (i: number) => $(`[data-seat="${i}"] .face`);
+  const zone = (at: number) => $(`[data-zone="${at}"]`);
+  const spot = (at: number) =>
+    at < 0 && shown?.phase === 'final' ? arena!.centre(null) : arena!.centre(zone(at), shown?.phase === 'engines' ? 0.3 : 0.5);
+
+  let hush = 0;
+  function doomSays(text: string) {
+    const line = $('.b-line');
+    if (!line || !arena) return;
+    line.innerHTML = text
+      .split(' ')
+      .map((w, i) => `<span style="--i:${i}">${safe(w)}</span>`)
+      .join(' ');
+    line.classList.remove('on');
+    void line.offsetWidth;
+    line.classList.add('on');
+    arena.stare();
+    const words = text.split(' ').length;
+    for (let i = 0; i < Math.min(6, words); i++) window.setTimeout(() => sound.word(), i * 95);
+    window.clearTimeout(hush);
+    hush = window.setTimeout(() => line.classList.remove('on'), 1700 + words * 260);
+  }
+  /** A title across the screen. */
+  async function cut(html: string, ms: number, cls = '') {
+    const el = $('.b-cut');
+    if (!el || !pace()) return hold(0);
+    el.className = `b-cut on ${cls}`;
+    el.innerHTML = html;
+    const ok = await hold(ms);
+    if (ok) {
+      el.className = 'b-cut';
+      el.innerHTML = '';
+    }
+    return ok;
+  }
+  const bigCut = (tag: string, title: string, sub: string, who: number[] = [], extra = '') =>
+    `<div class="cut-big ${extra}">${who.length ? `<div class="cut-line" style="--n:${who.length}">${who.map((i, k) => `<i style="${look(shown!.players[i])};--i:${k}"></i>`).join('')}</div>` : ''}
+      <small>${tag}</small><b>${safe(title)}</b><p>${safe(sub)}</p></div>`;
+
+  // ---------------------------------------------------------------- one beat at a time
+  async function show(b: Beat, d: Party, after: Party): Promise<boolean> {
+    const a = arena!;
+    switch (b.kind) {
+      case 'say':
+        doomSays(b.text);
+        return true;
+
+      case 'roll': {
+        d.roll = b.roll;
+        d.ap = Math.max(0, d.ap - 1);
+        paint();
+        put('.b-slot', tray(d, b.roll));
+        const el = $('.b-tray');
+        el?.classList.add('tumble');
+        sound.rattle(b.roll.dice.length);
+        a.look(spot(b.roll.at), 1600);
+        if (!(await hold(b.roll.kind === 'attack' ? 620 : 820))) return false;
+        el?.classList.remove('tumble');
+        el?.classList.add('landed');
+        sound.clack(b.total);
+        return hold(b.total ? 300 : 520);
+      }
+      case 'jump': {
+        const before = d.roll!;
+        const p = d.players[b.by];
+        d.roll = b.roll;
+        put('.b-slot', tray(d, b.roll));
+        const kept = same(b.roll.dice, before.dice);
+        [...ui.querySelectorAll('.b-tray .t-dice .d')].forEach((x, i) => {
+          if (i < b.roll.dice.length && !kept[i]) x.classList.add('new');
+        });
+        $('.b-tray')?.classList.add('landed', 'lifted');
+        $('.b-tray')?.style.setProperty('--who', inkOf(p));
+        fill(d, after, [b.by]);
+        p.energy = Math.max(0, p.energy - 1);
+        sound.hit(p.id, 0.35, 2 + b.roll.jumps.length * 2);
+        a.strike.ring(a.centre($('.t-total')), inkOf(p), 10, 90);
+        buzz(14);
+        const gain = b.total - b.before;
+        return cut(
+          `<div class="cut-help" style="${look(p)}"><i></i><span><small>${name(p)} jumps in</small><b>${b.name}</b></span><em>${gain > 0 ? `+${gain}` : after.blocked === 'blocked' && p.id === 'cap' && gain === 0 ? 'Blocked' : '+0'}</em></div>`,
+          950,
+          'side',
+        );
+      }
+      case 'hit':
+        fill(d, after, [b.roll.by, b.roll.with].filter((i) => i >= 0));
+        return strike(b, d);
+
+      case 'spread': {
+        const at = spot(b.at);
+        lower(d, b.at, b.amount);
+        a.strike.burst(at, b.why === 'event' ? '#c59bff' : '#ffd47c', 18, 260);
+        a.strike.ring(at, b.why === 'event' ? '#c59bff' : '#ffd47c', 8, 70);
+        a.strike.pop(`−${b.amount}`, at, '#ffe9bd', 28);
+        sound.boom(0.4);
+        paint();
+        return hold(420);
+      }
+      case 'engine': {
+        const at = spot(b.at);
+        const el = zone(b.at);
+        if (d.phase === 'engines') d.engines[b.at].hp = 0;
+        else d.rifts[b.at].hp = 0;
+        el?.classList.add('boom');
+        a.strike.rocks(at, '#4d6a72', 16, 620);
+        a.strike.burst(at, '#ffb45c', 60, 560);
+        a.strike.ring(at, '#ffb45c', 10, 190, 620, 8);
+        a.wave(at, 1.1);
+        a.strike.jolt(17);
+        a.blink();
+        sound.boom(1.2);
+        buzz([20, 40, 80]);
+        paint();
+        return cut(
+          d.phase === 'engines'
+            ? `<div class="cut-note"><small>${LOCATIONS[d.engines[b.at].loc].name}</small><b>Engine down</b><p>${b.text}</p></div>`
+            : `<div class="cut-note"><b>Rift closed</b><p>${b.text}</p></div>`,
+          1250,
+        );
+      }
+      case 'scene':
+        return scene(b, d, after);
+
+      case 'doom': {
+        const row = $('.b-plan');
+        a.look(a.centre(row), 1500);
+        row?.classList.add(b.result === 'won' ? 'fires' : 'fails');
+        if (b.result === 'won') sound.doom();
+        else sound.shield();
+        if (b.who >= 0) {
+          d.players[b.who].trapped = true;
+          const m = a.centre(mate(b.who));
+          a.strike.ring(m, '#c59bff', 60, 14, 520, 5);
+        }
+        const from = d.clock;
+        const loud =
+          b.result === 'won' && b.plan !== 'rush'
+            ? cut(`<div class="cut-note doom"><small>Doom’s plan</small><b>${plans[b.plan].name}</b><p>${b.text}</p></div>`, 1050)
+            : null;
+        for (let i = 1; i <= b.minutes; i++) {
+          d.clock = Math.min(d.limit, from + i);
+          sound.tick(d.limit - d.clock <= 4);
+          paint();
+          $('.b-clock')?.classList.add('jump');
+          if (!(await hold(b.minutes > 3 ? 120 : 190))) return false;
+        }
+        if (loud) return loud;
+        return hold(b.result === 'won' ? 260 : 420);
+      }
+      case 'turn': {
+        d.turn++;
+        d.roll = null;
+        for (const k of ['ap', 'plan', 'blocked', 'victim', 'dealt', 'armor'] as const) (d[k] as unknown) = after[k];
+        d.players = structuredClone(after.players);
+        open = '';
+        hint = null;
+        target = focus(d, target);
+        const p = d.players[b.by];
+        paint();
+        const you = seat() === b.by;
+        if (seat() >= 0 && !you) return hold(180);
+        sound.turn();
+        return cut(
+          `<div class="cut-turn" style="${look(p)}"><i></i><b>${you ? 'Your turn' : name(p)}</b></div>`,
+          seat() < 0 ? 780 : 700,
+          'side',
+        );
+      }
+      case 'block':
+        fill(d, after, [b.by]);
+        d.blocked = 'blocked';
+        d.ap = Math.max(0, d.ap - 1);
+        sound.shield();
+        a.strike.ring(a.centre($('.b-plan')), '#83ffda', 12, 160, 520, 6);
+        a.blink();
+        paint();
+        return hold(520);
+      case 'free':
+        fill(d, after, [b.by]);
+        d.players[b.who].trapped = false;
+        if (b.who === current(d)) d.ap = after.ap;
+        a.strike.ring(a.centre(mate(b.who)), '#ffd47c', 10, 90);
+        sound.up(2);
+        paint();
+        return hold(420);
+
+      case 'event': {
+        const e = b.result ? b.result.split('\n') : null;
+        sound.portal();
+        a.wave(a.centre(null), 0.9);
+        d.seen = after.seen;
+        paint();
+        if (!e) return hold(420);
+        const title = b.id in EVENTS ? EVENTS[b.id].title : '';
+        d.players = structuredClone(after.players);
+        const ok = await cut(
+          `<div class="cut-card ${EVENTS[b.id]?.tone ?? ''}">${glimpse(b.id)}<small>Multiverse event</small><b>${title}</b><p>${safe(e[0])}</p><strong>${safe(e[1])}</strong><span>Tap to carry on</span></div>`,
+          4600,
+          'dim',
+        );
+        d.clock = after.clock;
+        paint();
+        return ok;
+      }
+      case 'chosen': {
+        put('.b-over', '');
+        const e = d.event ? eventOf(d) : null;
+        d.event = null;
+        const who = b.who >= 0 ? d.players[b.who] : null;
+        sound.portal();
+        if (b.votes?.some((v) => v >= 0) && e) {
+          // Everyone's vote lands at once.
+          const sides = e.kind === 'hero' ? [...new Set(b.votes.filter((v) => v >= 0))] : [0, 1];
+          const label = (v: number) => (e.kind === 'hero' ? name(d.players[v]) : e.options![v].title);
+          sound.boom(0.5);
+          if (
+            !(await cut(
+              `<div class="cut-votes">${sides
+                .map(
+                  (v) =>
+                    `<div class="${label(v) === (who ? name(who) : b.title) ? 'won' : ''}"><b>${label(v)}</b><p>${b.votes!.map((x, i) => (x === v ? face(d.players[i]) : '')).join('')}</p><em>${b.votes!.filter((x) => x === v).length}</em></div>`,
+                )
+                .join('')}</div>`,
+              1900,
+              'dim',
+            ))
+          )
+            return false;
+        }
+        d.players = structuredClone(after.players);
+        d.plates = Math.min(d.plates, Math.max(after.plates, 0)) || d.plates;
+        const picked = e?.options?.find((o) => o.title === b.title) ?? (e?.nobody?.title === b.title ? e.nobody : null);
+        const what = picked ? [`<b class="gain">${picked.gain}</b>`, picked.cost ? `<b class="price">${picked.cost}</b>` : ''].join('') : '';
+        const ok = await cut(
+          `<div class="cut-card done ${e?.tone ?? ''}"><small>${who ? name(who) : safe(b.title)}</small>${who ? `<i class="hero-strip" style="${look(who)}"></i>` : ''}<strong>${safe(b.text)}</strong><p class="cut-what">${what}</p></div>`,
+          2900,
+          'dim',
+        );
+        d.clock = after.clock;
+        d.blocked = after.blocked;
+        paint();
+        return ok;
+      }
+      case 'join': {
+        const t = d.together!;
+        const p = d.players[b.by];
+        a.closeRing(b.grade);
+        const from = a.centre($('.g-heart'));
+        const to = a.centre(null);
+        const power = Math.min(1, 0.35 + b.sum / 14);
+        a.strike.pop(GRADE[b.grade], { x: to.x, y: to.y - a.dial.r * 0.9 }, b.grade === 3 ? '#fff3c4' : '#ffffff', b.grade === 3 ? 34 : 25, 900);
+        for (let i = 0; i < 1 + Math.min(4, Math.floor(b.sum / 3)); i++)
+          a.strike.hit(p.id, from, { x: to.x + (Math.random() - 0.5) * a.dial.r, y: to.y + (Math.random() - 0.5) * a.dial.r }, power, i * 85, p.level);
+        a.wave(to, power, inkOf(p));
+        sound.hit(p.id, power, 3 + t.rolls.length * 2);
+        buzz(b.by === seat() ? [30, 30, 60] : 20);
+        if (!(await hold(320))) return false;
+        t.total = b.total;
+        t.rolls.push({ by: b.by, dice: b.dice, sum: b.sum, grade: b.grade });
+        a.strike.pop(`+${b.sum}`, to, inkOf(p), 62, 1000);
+        const now = joining(d);
+        put('.b-over', together({ ...view(), s: d }, false));
+        if (now < 0) $('.b-together')?.classList.add('all');
+        a.blink(0.15);
+        const over = t.total >= t.need && t.total - b.sum < t.need;
+        if (over) sound.up(4);
+        ready = false;
+        return hold(over ? 1150 : 850);
+      }
+    }
+  }
+
+  /** Fill the ring for something just done. The transformation itself has its own scene. */
+  function fill(d: Party, after: Party, who: number[]) {
+    for (const i of who) {
+      const p = d.players[i];
+      const q = after.players[i];
+      if (!p || p.level === 3) continue;
+      p.xp = q.level > p.level ? xpGoal(d, p) : q.xp;
+    }
+  }
+  function lower(d: Party, at: number, amount: number) {
+    if (d.phase === 'engines') d.engines[at].hp = Math.max(0, d.engines[at].hp - amount);
+    else if (at < 0) {
+      if (d.stage === 1) d.plates = Math.max(1, d.plates - 1);
+      else d.boss = Math.max(0, d.boss - amount);
+    } else d.rifts[at].hp = Math.max(0, d.rifts[at].hp - amount);
+  }
+  async function strike(b: Extract<Beat, { kind: 'hit' }>, d: Party): Promise<boolean> {
+    const a = arena!;
+    const r = b.roll;
+    const to = spot(b.at);
+    const team = [r.by, r.with, ...r.jumps].filter((i) => i >= 0);
+    const power = Math.min(1, 0.2 + b.total / 15);
+    const wide = d.phase === 'final' ? a.dial.r * 0.8 : 44;
+    const near = () => ({ x: to.x + (Math.random() - 0.5) * wide, y: to.y + (Math.random() - 0.5) * wide * 0.7 });
+    const el = $('.b-tray');
+    el?.classList.add('fly');
+    if (!(await hold(150))) return false;
+    d.roll = null;
+    put('.b-slot', '');
+    put('.b-command', '');
+    if (!b.total) {
+      a.strike.hit(d.players[r.by].id, a.centre(mate(r.by)), { x: to.x + 70, y: to.y - 60 }, 0.1, 0, d.players[r.by].level);
+      a.strike.pop('Miss', to, '#ffab98', 34);
+      sound.miss();
+      return hold(620);
+    }
+    team.forEach((i, k) => {
+      const id = d.players[i].id;
+      a.strike.hit(id, a.centre(mate(i)), near(), k ? power * 0.7 : power, k * 110, d.players[i].level);
+      if (pace()) window.setTimeout(() => sound.hit(id, power), k * 110 * pace());
+    });
+    if (r.kind !== 'attack')
+      for (let i = 0; i < (r.kind === 'ultimate' ? 6 : 3); i++)
+        a.strike.hit(d.players[team[i % team.length]].id, a.centre(mate(team[i % team.length])), near(), power, 120 + i * 90, d.players[team[i % team.length]].level);
+    const stopped = d.phase === 'final' && d.stage === 1 && b.at < 0 && !b.plates;
+    if (!(await hold(130 + team.length * 60))) return false;
+    a.wave(to, 0.45 + power * 0.8, inkOf(d.players[r.by]));
+    a.strike.jolt(4 + power * 14);
+    a.blink(0.08);
+    zone(b.at)?.classList.add('impact');
+    if (b.plates) {
+      d.plates -= b.plates;
+      a.strike.rocks(to, '#7b8f9b', 7 * b.plates, 560);
+      a.strike.pop(b.plates > 1 ? `${b.plates} plates!` : 'Plate broken', to, '#fff3c4', 34, 950);
+      sound.boom(0.9);
+      buzz([15, 30, 40]);
+    } else if (stopped || !b.amount) {
+      a.strike.pop(stopped ? 'Bounced off' : b.stopped ? 'Blocked' : 'No damage', to, '#c9d8de', 28, 850);
+      sound.shield();
+    } else {
+      lower(d, b.at, b.amount);
+      a.strike.pop(`−${b.amount}`, to, '#ffffff', 34 + Math.min(34, b.amount * 1.6), 900);
+      buzz(12 + b.amount);
+    }
+    paint();
+    return hold(b.amount > 8 ? 720 : 560);
+  }
+
+  async function scene(b: Extract<Beat, { kind: 'scene' }>, d: Party, after: Party): Promise<boolean> {
+    const a = arena!;
+    const who = b.who[0] ?? -1;
+    const p = who >= 0 ? d.players[who] : null;
+    switch (b.theme) {
+      case 'power':
+        d.players[who].energy = Math.max(0, d.players[who].energy - 2);
+        sound.rise(0.35);
+        return cut(`<div class="cut-band" style="${look(p!)}"><i></i><b>${safe(b.title)}</b></div>`, 780);
+      case 'combo': {
+        const q = d.players[b.who[1]];
+        sound.rise(0.6);
+        const ok = await cut(
+          `<div class="cut-pair"><i style="${look(p!)}"></i><i style="${look(q)}"></i><p><small>${name(p!)} + ${name(q)}</small><b>${safe(b.title)}</b></p></div>`,
+          1350,
+        );
+        sound.hit(p!.id, 0.8);
+        sound.hit(q.id, 0.8);
+        return ok;
+      }
+      case 'ultimate': {
+        sound.rise(0.8);
+        d.players[who].ult = false;
+        const ok = await cut(
+          `<div class="cut-poster" style="${look(p!)}"><i></i><p><small>${name(p!)}</small><b>${safe(b.title)}</b></p></div>`,
+          1700,
+        );
+        sound.slam();
+        return ok;
+      }
+      case 'level':
+        return b.who.length === 1 ? transform(b, d, after) : transformAll(b, d, after);
+      case 'quest':
+        sound.win();
+        d.quest = after.quest;
+        d.clock = Math.min(d.clock, after.clock);
+        paint();
+        return cut(`<div class="cut-note good"><small>Side mission</small><b>Done</b><p>${safe(b.sub)}</p></div>`, 1400);
+      case 'break': {
+        a.shatter();
+        sound.shatter();
+        sound.doom();
+        buzz([40, 60, 120]);
+        d.phase = 'final';
+        d.stage = 1;
+        d.plates = d.maxPlates = after.maxPlates;
+        d.players = structuredClone(after.players);
+        target = -1;
+        ui.classList.add('shift');
+        if (!(await hold(700))) return false;
+        paint();
+        const ok = await cut(bigCut('Both engines are gone', 'Shield down', b.sub, [], 'break'), 2500);
+        ui.classList.remove('shift');
+        return ok;
+      }
+      case 'stage': {
+        const stage = b.title === 'His armour is gone' ? 2 : b.title === 'The last stage' ? 3 : d.stage;
+        const changed = stage !== d.stage;
+        d.stage = stage as Party['stage'];
+        d.together = null;
+        if (stage === 2) d.rifts = structuredClone(after.rifts).map((r) => ({ hp: r.max, max: r.max }));
+        d.boss = Math.min(d.boss, stage === 2 ? d.boss : after.boss);
+        if (!changed) d.boss = after.boss;
+        put('.b-over', '');
+        if (changed) {
+          a.wave(a.centre(null), 1.4);
+          a.strike.jolt(20);
+          sound.doom();
+          sound.boom(1.3);
+          buzz([60, 40, 100]);
+        } else sound.miss();
+        paint();
+        return cut(bigCut(stage === 3 && changed ? 'Doom has had enough' : changed ? 'He isn’t finished' : 'So close', b.title, b.sub, [], `stage s${stage}`), 2500);
+      }
+      case 'return':
+        sound.portal();
+        a.wave(a.centre(null), 1);
+        d.clock = after.clock;
+        paint();
+        return cut(bigCut('You decided this earlier', b.title, b.sub, [], 'return'), 2700);
+      case 'stand': {
+        const midnight = b.title === 'Midnight';
+        put('.b-command', '');
+        d.together = structuredClone(after.together ?? d.together);
+        if (midnight) {
+          d.clock = d.limit;
+          paint();
+          sound.toll();
+          buzz([200, 200, 200]);
+        } else sound.rise(1);
+        ready = false;
+        return cut(bigCut(midnight ? 'The clock strikes' : 'Everyone at once', b.title, b.sub, d.players.map((_, i) => i), midnight ? 'midnight' : 'assemble'), midnight ? 2700 : 2100);
+      }
+      case 'saved':
+        d.together = null;
+        d.stood = true;
+        put('.b-over', '');
+        d.clock = after.clock;
+        sound.win();
+        a.wave(a.centre(null), 1.5);
+        a.strike.jolt(12);
+        paint();
+        return cut(bigCut('Impossible', b.title, b.sub, d.players.map((_, i) => i), 'level'), 2500);
+      case 'win': {
+        d.together = null;
+        d.boss = 0;
+        put('.b-over', '');
+        d.players.forEach((q, i) =>
+          a.strike.hit(q.id, { x: a.dial.x + Math.cos(i * 1.7) * 500, y: a.dial.y + Math.sin(i * 1.7) * 700 }, a.centre(null), 1, i * 70, q.level),
+        );
+        sound.slam();
+        if (!(await hold(560))) return false;
+        a.shatter();
+        sound.shatter();
+        buzz([40, 40, 200]);
+        a.wave(a.centre(null), 1.6);
+        d.phase = 'end';
+        d.winner = 'heroes';
+        paint();
+        if (!(await hold(650))) return false;
+        sound.win();
+        return cut(bigCut('Avengers win', b.title, b.sub, b.who, 'victory'), 2700);
+      }
+      case 'loss':
+        d.together = null;
+        put('.b-over', '');
+        d.phase = 'end';
+        d.winner = 'doom';
+        paint();
+        sound.toll();
+        buzz(400);
+        return cut(bigCut('The clock strikes twelve', b.title, b.sub, [], 'midnight'), 2700);
+    }
+  }
+
+  /** Where a hero's eyes are when their portrait fills the screen. */
+  function eyes(id: HeroId, w: number, h: number) {
+    const f = FACES[id];
+    const wide = Math.max(w, h / PORTRAIT);
+    const tall = wide * PORTRAIT;
+    const x = Math.min(0, Math.max(w - wide, w / 2 - f.across * wide));
+    const y = Math.min(0, Math.max(h - tall, h * 0.3 - f.down * tall));
+    return { x: x + f.across * wide, y: y + f.down * tall, r: Math.min(h * 0.36, (wide * 0.6) / f.zoom) };
+  }
+  type Scene = Extract<Beat, { kind: 'scene' }>;
+  function become(d: Party, after: Party, i: number) {
+    d.players[i].level = after.players[i].level;
+    d.players[i].xp = after.players[i].xp;
+  }
+  /** One hero becomes something bigger. The screen is theirs for a moment. */
+  async function transform(b: Scene, d: Party, after: Party): Promise<boolean> {
+    const a = arena!;
+    const i = b.who[0];
+    const p = d.players[i];
+    const level = after.players[i].level;
+    const ink = inkOf(after.players[i]);
+    const el = $('.b-cut');
+    if (!el || !pace()) {
+      become(d, after, i);
+      return hold(0);
+    }
+    const top = level === 3;
+    const w = innerWidth;
+    const h = innerHeight;
+    const at = eyes(p.id, w, h);
+    const box = ui.getBoundingClientRect();
+    el.className = 'b-cut on';
+    el.innerHTML = `<div class="cut-form ${top ? 'top' : ''}" style="${look(p)}"><i></i><u></u>
+      <p class="f-one"><small>${name(p)}</small><em>${kits[p.id].forms[level - 2]}</em></p>
+      <p class="f-two"><small>${name(p)} is now</small><b>${safe(b.title)}</b><span>${whole(b.sub)}</span></p></div>`;
+    const poster = el.firstElementChild as HTMLElement;
+    // Everything in reach comes to them.
+    const charge = top ? 1150 : 950;
+    sound.rise((charge / 1000) * pace());
+    a.strike.gather(at, ink, top ? 130 : 90, charge * pace(), Math.hypot(w, h) * 0.6);
+    if (!(await hold(charge))) return false;
+    // The light that arrives is the new form's, and it changes everything it touches.
+    poster.setAttribute('style', look(after.players[i]));
+    poster.classList.add('lit');
+    a.strike.streak(at, ink, 900);
+    a.strike.ring(at, ink, at.r * 0.5, Math.max(w, h) * 0.75, 720, 13);
+    a.strike.burst(at, ink, 90, 900, 260, 3);
+    a.strike.jolt(top ? 22 : 15);
+    for (let k = 0; k < (top ? 4 : 2); k++)
+      a.strike.hit(p.id, { x: k % 2 ? w + 30 : -30, y: h * (0.2 + k * 0.17) }, { x: at.x, y: at.y }, 1, k * 95, level);
+    const stay = top ? 2100 : 1650;
+    a.strike.hold(stay * pace(), (g, t) =>
+      aura(g, p.id, at.x, at.y, at.r, level, performance.now(), t < 0.12 ? 2.2 - t * 9 : Math.min(1, (1 - t) * 6) * 1.1),
+    );
+    sound.slam();
+    sound.hit(p.id, 1);
+    if (top) sound.hit(p.id, 1, 7);
+    buzz(i === seat() ? [40, 40, 180] : 40);
+    become(d, after, i);
+    if (top) p.ult = after.players[i].ult;
+    paint();
+    if (!(await hold(stay))) return false;
+    // and it closes down to the face in the team row, where the light stays on
+    const home = a.centre(mate(i));
+    poster.style.setProperty('--cx', `${home.x - box.left}px`);
+    poster.style.setProperty('--cy', `${home.y - box.top}px`);
+    poster.classList.add('close');
+    if (!(await hold(330))) return false;
+    el.className = 'b-cut';
+    el.innerHTML = '';
+    a.strike.ring(home, ink, 14, 90, 420, 5);
+    a.strike.burst(home, ink, 26, 300);
+    sound.up(level);
+    return hold(180);
+  }
+  /** An engine or the shield breaking lifts everyone who was behind. */
+  async function transformAll(b: Scene, d: Party, after: Party): Promise<boolean> {
+    const a = arena!;
+    const el = $('.b-cut');
+    for (const i of b.who) become(d, after, i);
+    if (!el || !pace()) return hold(0);
+    el.className = 'b-cut on';
+    el.innerHTML = `<div class="cut-all" style="--n:${b.who.length}">
+      <p><b>${safe(b.title)}</b><span>${safe(b.sub)}</span></p>
+      <div>${b.who.map((i, k) => `<i style="${look(d.players[i])};--i:${k}"><b>${safe(form(d.players[i]))}</b></i>`).join('')}</div></div>`;
+    sound.rise(0.35 * pace());
+    if (!(await hold(420))) return false;
+    [...el.querySelectorAll('i')].forEach((x, k) => {
+      const p = d.players[b.who[k]];
+      const c = a.centre(x, 0.4);
+      a.strike.hit(p.id, { x: c.x, y: innerHeight + 40 }, c, 0.8, k * 110, p.level);
+      if (pace()) window.setTimeout(() => sound.hit(p.id, 0.7, 2 + k), k * 110 * pace());
+    });
+    a.strike.jolt(12);
+    buzz([30, 30, 30, 30, 120]);
+    paint();
+    if (!(await hold(1750 + b.who.length * 130))) return false;
+    el.className = 'b-cut';
+    el.innerHTML = '';
     return true;
   }
-  // Resolve moves locally on every device. If a phone was asleep for several
-  // actions, jump straight to the latest position instead of replaying a queue.
-  function sync() {
-    if (!room || busy) return;
-    const table = room.table;
-    if (room.status !== 'live') return draw();
-    const previous = state,
-      next = replay(table);
-    const last = table.steps.at(-1);
-    const single = last && previous && next && table.seed === seed && table.steps.length === revision + 1;
-    const changed = table.seed !== seed || table.steps.length !== revision;
-    state = next;
-    revision = table.steps.length;
-    seed = table.seed;
-    if (!next) return draw();
-    target = focus(next, table.aim ?? last?.target);
-    if ((!previous || changed) && (!previous || previous.phase === 'end')) {
-      deps.close();
-      window.scrollTo(0, 0);
-    }
-    if (single) {
-      const actor = currentPlayer(previous);
-      const final = previous.phase === 'final';
-      if (last.target >= 0 && previous.phase === 'engines') {
-        root.querySelectorAll<HTMLElement>('.p-engine').forEach((el) => {
-          const aimed = Number(el.dataset.zone) === last.target;
-          el.classList.toggle('selected', aimed);
-          if (previous.engines[Number(el.dataset.zone)].hp)
-            el.querySelector('.site-number')!.textContent = aimed
-              ? 'Target'
-              : watching(previous, room)
-                ? 'Suggest'
-                : 'Tap to aim';
-        });
+
+  /** Play back what happened, then land on the real position whatever the scenes did. */
+  async function perform(before: Party, played: Played[], now: Party) {
+    const mineRun = run;
+    busy = true;
+    let from = before;
+    for (const { after, beats } of played) {
+      const d = (shown = structuredClone(from));
+      paint();
+      try {
+        for (const b of beats) if (!(await show(b, d, after))) break;
+      } catch (error) {
+        console.warn('A scene was cut short', error);
       }
-      void animate(next, actor, final, playParty(previous, last.move, last.target));
-    } else draw();
+      if (mineRun !== run) return;
+      from = after;
+    }
+    busy = false;
+    shown = now;
+    target = focus(now, room?.table.aim ?? target);
+    const el = $('.b-cut');
+    if (el) {
+      el.className = 'b-cut';
+      el.innerHTML = '';
+    }
+    painted.delete('.b-over');
+    painted.delete('.b-slot');
+    settle();
   }
-  function resetTarget() {
-    if (state) target = focus(state);
+
+  // ---------------------------------------------------------------- the closing ring
+  let ringFor = '';
+  function ringUp() {
+    if (!shown?.together || busy || !arena || arena.ringing) return;
+    const s = shown;
+    const by = joining(s);
+    const key = `${s.seed}:${s.turn}:${s.together!.why}:${s.together!.rolls.length}`;
+    if (ringFor === key) return;
+    const my = seat() < 0 ? ready : by === seat();
+    if (seat() < 0 && !ready) return;
+    ringFor = key;
+    const mineRun = run;
+    window.setTimeout(
+      () => {
+        if (mineRun !== run || busy || !arena || shown !== s) return;
+        sound.rise(1.5);
+        void arena.ring(inkOf(s.players[by])).then((grade) => {
+          if (mineRun !== run || !my || shown !== s) return;
+          act({ do: 'join', by, grade });
+        });
+      },
+      pace() ? (seat() < 0 ? 250 : 900) : 0,
+    );
   }
-  function persist() {
-    if (room) return;
+
+  // ---------------------------------------------------------------- doing things
+  function save() {
+    if (room || lesson >= 0) return;
     try {
-      if (state?.phase === 'end') localStorage.removeItem(key);
-      else localStorage.setItem(key, JSON.stringify({ ...state, target }));
+      if (!state || state.phase === 'end') localStorage.removeItem(KEY);
+      else localStorage.setItem(KEY, JSON.stringify(state));
     } catch {
       /* private browsing */
     }
   }
-  function open(resume: boolean) {
-    connecting = false;
-    state = resume ? savedParty() : null;
-    if (state) {
-      squad = state.players.map(({ name, id }) => ({ name, id }));
-      resetTarget();
-      const last = (state as Party & { target?: number }).target;
-      if (last !== undefined && state.engines[last]?.hp && state.phase === 'engines') target = last;
+  function act(step: Step) {
+    if (busy || !shown) return;
+    if (room) return room.dispatch({ kind: 'step', step: pack(step) });
+    if (!state || !allowed(state, step)) return;
+    const before = structuredClone(state);
+    const beats = play(state, step);
+    open = '';
+    hint = null;
+    peek = false;
+    save();
+    const at = lesson;
+    void perform(before, [{ after: state, beats }], state).then(async () => {
+      if (at < 0 || lesson !== at) return;
+      if (!(await hold(500))) return;
+      practise(at + 1);
+    });
+  }
+  function begin(s: Party, saved = false) {
+    lesson = -1;
+    state = shown = s;
+    target = focus(s);
+    ready = false;
+    ringFor = turnKey = '';
+    fresh = [];
+    mount('battle', true);
+    arena!.strike.clear();
+    save();
+    if (saved) return settle();
+    void intro(s);
+  }
+  /** Where you are, what Doom's like tonight, and what to do. */
+  async function intro(s: Party) {
+    busy = true;
+    paint();
+    const world = timelines[s.setup.timeline];
+    const [one, two] = greetings[s.mood];
+    sound.slam();
+    const ok =
+      (await cut(bigCut(`${levels[s.setup.level].name} · ${s.players.length} heroes`, world.name, world.text, s.players.map((_, i) => i), 'open'), 3000)) &&
+      (doomSays(one), await cut(`<div class="cut-doom"><small>Doom tonight</small><b>${moods[s.mood].title}</b><p>${moods[s.mood].text}</p></div>`, 2300, 'low'));
+    if (!ok) return;
+    busy = false;
+    doomSays(two);
+    settle();
+    if (room) onRoom();
+  }
+
+  // ---------------------------------------------------------------- practice
+  function practise(index: number) {
+    if (index >= lessons.length) {
+      lesson = -1;
+      unmount();
+      deps.title();
+      deps.dialog(`<div class="post-scene"><small class="b-tag">Practice done</small><h2>You’re ready</h2>
+        <p>Break two engines, smash his armour, then finish him together. Help each other’s rolls. That’s how you win.</p>
+        <button class="b-gold" data-p="phones">Play on your phones</button><button class="b-text" data-p="shared">Share one screen</button><button class="b-text" data-m="close">Later</button></div>`);
+      return;
     }
-    draw();
-    window.scrollTo(0, 0);
+    lesson = index;
+    room = undefined;
+    state = shown = lessons[index].make();
+    target = focus(state);
+    ready = index === 4;
+    ringFor = '';
+    mount('battle', !index);
+    painted.clear();
+    settle();
+  }
+
+  // ---------------------------------------------------------------- rooms
+  function leaveRoom() {
+    room?.leave();
+    room = undefined;
+    follower = new Follower();
+    window.clearTimeout(timer);
+    hushMusic(false);
+    if (joinCode()) history.replaceState(null, '', location.pathname + location.search);
+  }
+  function phones(requested = '') {
+    leaveRoom();
+    state = shown = null;
+    code = requested;
+    mount('connect');
+    painted.clear();
+    put('.p-body', connectView(code, myself().name));
+  }
+  function connect(ticket: ReturnType<typeof newTicket>) {
+    const next = new Phones(ticket, () => room === next && onRoom());
+    room = next;
+    follower = new Follower();
+    state = shown = null;
+    if (!next.host) hushMusic(true);
+    next.connect();
+  }
+  const link = (text: string) => {
+    const el = $('.b-link');
+    if (el) el.textContent = text;
+  };
+  function onRoom() {
+    if (!room) return;
+    const t = room.table;
+    if (room.status !== 'live') {
+      if (screen === 'battle' && room.status === 'connecting') return link(room.notice || 'Reconnecting…');
+      mount('lobby');
+      return put('.p-body', roomView(room, ''));
+    }
+    link('');
+    if (t.seed === null) {
+      follower.sync(t);
+      state = shown = null;
+      mount('lobby');
+      const more = $<HTMLDetailsElement>('.r-more')?.open;
+      const pick = $<HTMLDetailsElement>('.room-pick')?.open;
+      put('.p-body', roomView(room, rulesPicker({ ...t.setup, level: rules.level, festive: rules.festive }, !rules.world, unlocked)));
+      if (more) $<HTMLDetailsElement>('.r-more')!.open = true;
+      if (pick) $<HTMLDetailsElement>('.room-pick')!.open = true;
+      return;
+    }
+    if (busy) {
+      behind = follower.game !== null;
+      return;
+    }
+    void follow(t);
+  }
+  async function follow(t: Table) {
+    const before = follower.game ? structuredClone(follower.game) : null;
+    let played: Played[] | null;
+    try {
+      played = follower.sync(t);
+    } catch {
+      return deps.say('This phone has an older version. Reload the page.');
+    }
+    const after = follower.game!;
+    state = after;
+    target = focus(after, t.aim ?? (screen === 'battle' ? target : undefined));
+    if (!before || played === null) {
+      deps.close();
+      if (t.steps.length) begin(after, true);
+      else begin(after);
+      return;
+    }
+    if (screen !== 'battle') mount('battle');
+    if (t.ask) asked = t.ask.who;
+    else if (asked >= 0) {
+      if (!played.length && seat() === current(after)) deps.say(`${playerName(after.players[asked])} can’t right now`);
+      asked = -1;
+    }
+    // A phone that has been asleep jumps to now instead of sitting through a queue.
+    if (played.reduce((n, x) => n + x.beats.length, 0) > 26 || document.hidden) {
+      shown = after;
+      painted.clear();
+      return settle();
+    }
+    if (played.length) {
+      await perform(before, played, after);
+      if (behind) {
+        behind = false;
+        onRoom();
+      }
+      return;
+    }
+    shown = after;
+    settle();
+  }
+
+  // The host's clock. Nobody has to answer for the game to go on.
+  function schedule() {
+    window.clearTimeout(timer);
+    if (!room?.host || busy || !shown || shown.phase === 'end' || room.status !== 'live') return;
+    const s = shown;
+    const t = room.table;
+    const here = (i: number) => !!t.seats[i]?.online;
+    const lead = current(s);
+    let wait = 0;
+    let then: () => void;
+    let what = '';
+    const luck = () => seedRng((Math.random() * 2 ** 32) >>> 0);
+    if (s.roll) {
+      const can = s.players.some((_, i) => canJump(s, i) && here(i));
+      what = 'roll' + s.roll.jumps.length;
+      wait = can ? (s.roll.jumps.length ? 6000 : levels[s.setup.level].wait * 1000) : 900;
+      then = () => room!.force({ do: 'land' });
+    } else if (s.event) {
+      what = 'event';
+      wait = eventOf(s)!.kind === 'dare' ? (here(lead) ? 90000 : 12000) : 45000;
+      then = () => room!.force('votes');
+    } else if (s.together) {
+      const by = joining(s);
+      what = 'join' + by;
+      wait = here(by) ? 9500 : 2400;
+      then = () => {
+        room!.force({ do: 'join', by, grade: here(by) ? 0 : 1 });
+      };
+    } else if (t.ask) {
+      what = 'ask';
+      wait = 15000;
+      then = () => room!.force('ask');
+    } else if (!here(lead)) {
+      what = 'away' + s.ap;
+      wait = 4200;
+      then = () => {
+        const x = pilot(s, skills.friends, luck());
+        room!.force(x.do === 'free' && !here(x.by) ? { do: 'block' } : x);
+        // Whatever it chose, never sit there.
+        if (room!.table.steps.length === t.steps.length && !t.ask) room!.force({ do: 'attack', at: focus(s) });
+      };
+    } else return;
+    const key = `${t.seed}:${t.steps.length}:${what}`;
+    if (deadline.key !== key) deadline = { key, at: Date.now() + wait };
+    timer = window.setTimeout(() => {
+      if (room?.host && !busy && shown === s) then();
+      else schedule();
+    }, Math.max(0, deadline.at - Date.now()));
+  }
+
+  function tryResume() {
+    const saved = restoreTicket();
+    const requested = joinCode();
+    if (saved && (!requested || saved.code === requested)) {
+      mount('lobby');
+      connect(saved);
+    } else if (requested) phones(requested);
+    else return false;
+    return true;
+  }
+
+  // ---------------------------------------------------------------- one shared screen
+  function choose() {
+    leaveRoom();
+    state = shown = null;
+    lesson = -1;
+    mount('roster');
+    draft();
+  }
+  function draft() {
+    const more = $<HTMLDetailsElement>('.r-more')?.open;
+    const at = window.scrollY;
+    put('.p-body', roster(squad, rulesPicker({ level: rules.level, timeline: rules.world || 'home', festive: rules.festive }, !rules.world, unlocked)));
+    if (more) $<HTMLDetailsElement>('.r-more')!.open = true;
+    window.scrollTo(0, at);
+  }
+  const setup = (): Setup => ({
+    level: rules.level,
+    timeline: rules.world && unlocked(rules.world) ? rules.world : surprise(),
+    festive: rules.festive,
+  });
+  const roll32 = () => crypto.getRandomValues(new Uint32Array(1))[0];
+  function openShared(resume: boolean) {
+    const s = resume ? savedParty() : null;
+    if (s) begin(s, true);
+    else choose();
   }
   function start() {
-    state = createParty(squad, crypto.getRandomValues(new Uint32Array(1))[0]);
-    resetTarget();
-    persist();
-    draw();
-    window.scrollTo(0, 0);
+    keepRules();
+    deps.close();
+    begin(createParty(squad, roll32(), setup()));
   }
-  async function play(s: Party, a: Move) {
-    if (busy || !canPlay(s, a, target)) return;
-    const actor = currentPlayer(s);
-    const final = s.phase === 'final';
-    const beats = playParty(s, a, target);
-    if (s.phase !== 'engines' || !s.engines[target]?.hp) resetTarget();
-    persist();
-    await animate(s, actor, final, beats);
-  }
-  async function animate(s: Party, actor: Seat, final: boolean, beats: Beat[]) {
-    busy = true;
-    root.inert = true;
-    const speed = deps.speed();
-    try {
-      for (const e of beats) {
-        if (e.kind === 'dice') {
-          await showRoll(
-            deps.dice,
-            {
-              side: 'hero',
-              who: name(actor),
-              label: e.title,
-              color: HEROES[actor.id].color,
-              dice: e.dice,
-              hits: e.hits,
-            },
-            speed,
-            deps.reduce(),
-          );
-        } else if (e.kind === 'impact') {
-          const node = root.querySelector<HTMLElement>(`[data-zone="${e.target}"]`);
-          if (node && speed !== 'instant') {
-            const hp = e.target < 0 ? s.boss : s.engines[e.target].hp;
-            const blast = e.amount > 0 && hp === 0;
-            const duration = speed === 'fast' ? (blast ? 530 : 310) : blast ? 1000 : 590;
-            if (!deps.reduce()) {
-              fire(
-                node,
-                HEROES[actor.id].color,
-                duration,
-                blast,
-                final,
-                final && blast ? s.players.map((p) => HEROES[p.id].color) : [],
-              );
-              await new Promise((r) => setTimeout(r, duration * 0.24));
-            }
-            const label = document.createElement('span');
-            label.className = 'damage-pop';
-            label.textContent = e.amount ? `−${e.amount}` : 'Miss';
-            node.append(label);
-            node.classList.add('impact');
-            sfx(blast ? 'boom' : e.amount ? 'hit' : 'click');
-            const value = node.querySelector('.p-health, .boss-dial strong');
-            if (value) value.textContent = final ? String(hp) : hp ? hp + ' health' : 'Destroyed';
-            const meter = node.querySelector<HTMLElement>('.meter i');
-            if (meter) meter.style.width = (100 * hp) / (final ? s.maxBoss : s.engines[e.target].max) + '%';
-            if (final)
-              node
-                .querySelector<HTMLElement>('.boss-dial')
-                ?.style.setProperty('--health', `${(100 * hp) / s.maxBoss}%`);
-            if (blast && !deps.reduce()) node.classList.add('shattered');
-            await new Promise((r) => setTimeout(r, duration * 0.76));
-          }
-        } else {
-          const special = e.theme === 'power';
-          const tally = e.theme === 'rally' ? room?.table.result : undefined;
-          const verdict = tally
-            ? `${tally[0] === tally[1] ? 'Tie broken' : s.vote === 'salvo' ? 'Team strike' : 'More time'} · ${Math.max(...tally)}–${Math.min(...tally)}. `
-            : '';
-          const assembled = e.theme === 'rally' || e.theme === 'win' ? s.players.map((p) => p.id) : undefined;
-          await cinematic(
-            deps.banner,
-            special && final ? 'ultimate' : e.theme,
-            e.title,
-            verdict + e.sub,
-            speed,
-            special ? actor.id : undefined,
-            assembled,
-          );
-        }
-      }
-    } finally {
-      busy = false;
-      root.inert = false;
-      draw();
-      if (room && (room.table.steps.length !== revision || room.table.seed !== seed)) sync();
-      if (s.phase === 'end' || s.phase === 'vote') window.scrollTo(0, 0);
+
+  // ---------------------------------------------------------------- input
+  root.addEventListener('pointerdown', (e) => {
+    if (screen !== 'battle' || !arena) return;
+    if (arena.ringing && shown?.together && !(e.target as Element).closest('.b-top')) {
+      const my = seat() < 0 || joining(shown) === seat();
+      if (my && arena.tap(e.timeStamp) !== null) e.preventDefault();
+      return;
     }
-  }
+    if (busy && !(e.target as Element).closest('.b-top, .b-jump')) skip?.();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (screen !== 'battle' || (e.key !== ' ' && e.key !== 'Enter')) return;
+    if (arena?.ringing && shown?.together && (seat() < 0 || joining(shown) === seat())) {
+      e.preventDefault();
+      arena.tap(e.timeStamp);
+    }
+  });
   root.addEventListener('input', (e) => {
-    const input = e.target as HTMLInputElement;
-    const seat = squad.find((p) => p.id === input.dataset.seat);
-    if (seat) seat.name = input.value;
+    const f = e.target as HTMLInputElement;
+    const p = squad.find((x) => x.id === f.dataset.seat);
+    if (p) {
+      p.name = f.value.slice(0, 16);
+      painted.delete('.p-body');
+    }
+  });
+  root.addEventListener('change', (e) => {
+    const f = e.target as HTMLInputElement;
+    if (!('festive' in f.dataset)) return;
+    rules.festive = f.checked;
+    keepRules();
   });
   root.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && (e.target as HTMLElement).id === 'room-code')
-      root.querySelector<HTMLButtonElement>('[data-p=join]')?.click();
+    if (e.key === 'Enter' && (e.target as HTMLElement).id === 'room-code') $<HTMLButtonElement>('[data-p=join]')?.click();
   });
+
   function menu() {
-    deps.dialog(`<h2>${room ? 'Room ' + room.code : 'Party Mode'}</h2>
-      ${room ? `<p>${room.table.seats.map((p, i) => name(p) + (i === room!.me ? ' (you)' : '') + (!p.online ? ' (offline)' : '')).join(' · ')}</p>` : ''}
-      <div class="menu-list">
-      <button class="btn primary" data-m="close">Resume</button>
-      <button class="btn" data-p="help">How to play</button>
-      <button class="btn" data-p="log">Recent moves</button>
+    const t = room?.table;
+    deps.dialog(`<h2>${room ? `Room ${room.code}` : 'Paused'}</h2>
+      ${t ? `<p>${t.seats.map((p, i) => `${name(p)}${i === room!.me ? ' (you)' : ''}${p.online ? '' : ' (offline)'}`).join(', ')}</p>` : ''}
+      <div class="menu-list"><button class="btn primary" data-m="close">Carry on</button>
+      <button class="btn" data-p="help">How to play</button><button class="btn" data-p="log">What just happened?</button>
+      ${room ? '<button class="btn" data-p="copy">Copy the invite link</button>' : ''}
       <button class="btn" data-m="settings">Settings</button>
-      <button class="btn ghost" data-p="home">${room ? (room.host ? 'Close room' : 'Leave room') : state?.phase === 'end' ? 'Back to title' : 'Save and quit to title'}</button></div>`);
+      <button class="btn ghost" data-p="home">${room ? (room.host ? 'Close the room' : 'Leave the room') : shown?.phase === 'end' ? 'Back to the menu' : 'Save and quit'}</button></div>`);
   }
+  async function shareText(text: string, url: string) {
+    try {
+      if (navigator.share) return await navigator.share({ text, url });
+      throw Error('no share sheet');
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') return;
+      try {
+        await navigator.clipboard.writeText(`${text}\n${url}`);
+        deps.say('Copied. Paste it into any chat.');
+      } catch {
+        deps.dialog(`<h2>Share this</h2><p class="copy-me">${safe(text)}<br>${safe(url)}</p>`);
+      }
+    }
+  }
+
   const submit = (e: Event) => {
     const b = (e.target as Element).closest<HTMLElement>('[data-p]');
-    if (!b || busy) return;
-    const id = b.dataset.id as HeroId;
-    sfx('click');
-    switch (b.dataset.p) {
-      case 'practice':
-        deps.dialog(
-          practice(Number(b.dataset.step || '0'), b.dataset.choice === 'rewind' ? 'rewind' : 'salvo'),
-        );
-        document
-          .querySelector<HTMLButtonElement>('.practice .gold, .trial-vote button')
-          ?.focus({ preventScroll: true });
+    if (!b || (b as HTMLButtonElement).disabled) return;
+    const d = b.dataset;
+    const id = d.id as HeroId;
+    const at = Number(d.at);
+    if (d.p !== 'land') sound.tap();
+    switch (d.p) {
+      // ---- moves
+      case 'attack':
+      case 'power':
+      case 'ultimate':
+        return act({ do: d.p, at: target });
+      case 'block':
+        return act({ do: 'block' });
+      case 'push':
+        return act({ do: 'push' });
+      case 'land':
+        return act({ do: 'land' });
+      case 'jump':
+        return act({ do: 'jump', by: Number(d.by) });
+      case 'free':
+        return act({ do: 'free', by: Number(d.by), who: Number(d.who) });
+      case 'combo':
+        open = 'combo';
+        return paint();
+      case 'close-combo':
+        open = '';
+        return paint();
+      case 'pair':
+        open = '';
+        return act({ do: 'combo', at: target, with: Number(d.with) });
+      case 'answer':
+        return room?.dispatch({ kind: 'answer', yes: !!d.yes });
+      case 'cancel-ask':
+        asked = -1;
+        return room?.dispatch({ kind: 'cancel' });
+      case 'aim':
+        if (busy || !shown || lesson >= 0) return;
+        if (room) {
+          if (mine(view())) target = at;
+          room.dispatch({ kind: 'aim', target: at });
+        } else target = at;
+        hint = null;
+        return paint();
+      case 'vote': {
+        const option = Number(d.option);
+        const who = Number(d.who);
+        if (room) return room.dispatch({ kind: 'vote', option, who });
+        return act({ do: 'pick', option, who });
+      }
+      case 'count':
+        return room?.dispatch({ kind: 'count' });
+      case 'call':
+        return room?.dispatch({ kind: 'call', call: Number(d.call) });
+      case 'ready':
+        ready = true;
+        paint();
+        return ringUp();
+      case 'peek':
+        peek = !peek;
+        return paint();
+      case 'hint':
+        if (!shown || busy) return;
+        hint = hint ? null : hintFor(shown, target);
+        return paint();
+      case 'plan': {
+        if (!shown) return;
+        return deps.say(plans[shown.plan].text);
+      }
+      // ---- information
+      case 'card':
+        return deps.dialog(heroCard(id, shown ?? undefined));
+      case 'menu':
+        return menu();
+      case 'help':
+        return deps.dialog(room ? guide.replace(/<button data-p="practice"[\s\S]*?<\/button>/, '') : guide);
+      case 'log':
+        return deps.dialog(`<h2>What just happened</h2><div class="recent">${shown?.log.map((l) => `<p>${safe(l)}</p>`).join('') || '<p>Nothing yet.</p>'}</div>`);
+      case 'credits':
+        if (shown?.phase === 'end') {
+          sound.portal();
+          deps.dialog(credits(shown));
+        }
         return;
+      case 'brag':
+        if (shown) void shareText(brag(shown), location.origin + location.pathname);
+        return;
+      case 'practice':
+        return practice();
+      // ---- rooms
       case 'host':
       case 'join': {
-        nickname = root.querySelector<HTMLInputElement>('#nickname')!.value.trim();
-        const requested = root.querySelector<HTMLInputElement>('#room-code')!.value.trim().toUpperCase();
-        if (b.dataset.p === 'join' && !validCode(requested)) {
-          root.querySelector('.entry-error')!.textContent = 'Enter the six characters on the host’s screen.';
+        const nick = $<HTMLInputElement>('#nickname')!.value.trim();
+        rename(nick);
+        const wanted = $<HTMLInputElement>('#room-code')!.value.trim().toUpperCase();
+        if (d.p === 'join' && !validCode(wanted)) {
+          $('.entry-error')!.textContent = 'Enter the 6 characters on the host’s screen.';
           return;
         }
-        connect(newTicket(nickname, b.dataset.p === 'host' ? undefined : requested));
-        return;
+        return connect(newTicket(nick, d.p === 'host' ? undefined : wanted, myself().best));
       }
+      case 'takeover':
+        return room?.takeOver(Number(d.index));
       case 'retry':
-        room?.connect();
-        return;
-      case 'shared':
-        resetRoom();
-        open(false);
-        return;
-      case 'new-lobby':
-      case 'change':
-        phones();
-        return;
+        return room?.connect();
       case 'drop':
-        room?.dispatch({ kind: 'drop', index: Number(b.dataset.index) });
-        return;
+        return room?.dispatch({ kind: 'drop', index: Number(d.index) });
       case 'hero':
-        room?.dispatch({ kind: 'hero', id });
-        return;
+        return room?.dispatch({ kind: 'hero', id });
       case 'copy':
-        if (room) {
-          const url = invite(room.code);
-          void (async () => {
-            try {
-              await navigator.clipboard.writeText(url);
-              b.textContent = 'Link copied';
-            } catch {
-              deps.dialog(
-                `<h2>Share this link</h2><p style="overflow-wrap:anywhere;user-select:all">${safe(url)}</p>`,
-              );
-            }
-          })();
-        }
+        if (room) void shareText('Doom’s here. Get in this room.', invite(room.code));
         return;
       case 'begin':
-        room?.dispatch({ kind: 'start', seed: crypto.getRandomValues(new Uint32Array(1))[0] });
-        return;
-      case 'call':
-        room?.dispatch({ kind: 'call', call: b.dataset.call === 'hit' ? 'hit' : 'help' });
-        return;
-      case 'count':
-        room?.dispatch({ kind: 'count' });
-        return;
-      case 'home':
-        if (room?.host && room.status === 'live' && room.table.seats.length > 1 && state?.phase !== 'end') {
-          deps.dialog(
-            `<h2>Close the room?</h2><p>This ends the session for everyone.</p><div class="row"><button class="btn primary" data-m="close">Stay</button><button class="btn" data-p="leave">Close room</button></div>`,
-          );
-          return;
-        }
-        if (room && !room.host && state && state.phase !== 'end' && room.status === 'live') {
-          deps.dialog(
-            `<h2>Leave this game?</h2><p>The host will take your turns. To reconnect later, reload this tab instead.</p><div class="row"><button class="btn primary" data-m="close">Stay</button><button class="btn" data-p="leave">Leave</button></div>`,
-          );
-          return;
-        }
-      // fall through
-      case 'leave':
+        if (!room?.host) return;
+        keepRules();
+        room.dispatch({ kind: 'setup', ...setup() });
+        return room.dispatch({ kind: 'start', seed: roll32() });
+      case 'lobby':
+        return room?.dispatch({ kind: 'setup', level: rules.level });
+      case 'phones':
         deps.close();
-        resetRoom();
-        connecting = false;
-        deps.title();
-        return;
-      case 'size': {
-        const count = Number(b.dataset.size);
-        if (squad.length > count) squad = squad.slice(0, count);
-        for (const id of HERO_IDS) {
-          if (squad.length >= count) break;
-          if (!squad.some((p) => p.id === id)) squad.push({ id, name: '' });
-        }
-        draw();
-        return;
-      }
-      case 'pick': {
+        return phones();
+      case 'shared':
+        deps.close();
+        return choose();
+      // ---- choosing a team
+      case 'level':
+        rules.level = d.level as Level;
+        keepRules();
+        if (room) return room.dispatch({ kind: 'setup', level: rules.level });
+        return draft();
+      case 'world':
+        rules.world = (d.world as TimelineId) || '';
+        keepRules();
+        if (room) return onRoom();
+        return draft();
+      case 'pick':
         if (squad.some((p) => p.id === id)) squad = squad.filter((p) => p.id !== id);
         else squad.push({ id, name: '' });
-        draw();
-        return;
-      }
+        return draft();
       case 'roster':
-        open(false);
-        return;
+        return choose();
       case 'start':
         if (savedParty())
           return deps.dialog(
-            `<h2>Start a new game?</h2><p>This replaces your unfinished Party game. Classic saves are separate.</p><div class="row"><button class="btn primary" data-p="replace">Start new</button><button class="btn" data-p="resume">Resume game</button></div>`,
+            '<h2>Start a new game?</h2><p>You’ve got one on the go. Starting again replaces it.</p><div class="menu-list"><button class="btn primary" data-p="replace">Start new</button><button class="btn" data-p="resume">Go back to it</button></div>',
           );
-        start();
-        return;
+        return start();
       case 'resume':
         deps.close();
-        open(true);
-        return;
+        return openShared(true);
       case 'again':
+        if (state) squad = state.players.map(({ id: h, name: who }) => ({ id: h, name: who }));
+        return start();
       case 'replace':
+        return start();
+      // ---- leaving
+      case 'home':
+        if (room?.status === 'live' && shown && shown.phase !== 'end')
+          return deps.dialog(
+            room.host
+              ? '<h2>Close the room?</h2><p>This ends the game for everyone.</p><div class="menu-list"><button class="btn primary" data-m="close">Stay</button><button class="btn" data-p="leave">Close it</button></div>'
+              : '<h2>Leave the game?</h2><p>Your hero carries on without you. Open the invite link again to come back.</p><div class="menu-list"><button class="btn primary" data-m="close">Stay</button><button class="btn" data-p="leave">Leave</button></div>',
+          );
+      // fall through
+      case 'leave':
         deps.close();
-        start();
-        return;
-      case 'target':
-        if (!state) return;
-        if (room) return room.dispatch({ kind: 'aim', target: Number(b.dataset.zone) });
-        target = Number(b.dataset.zone);
-        persist();
-        draw();
-        return;
-      case 'move':
-        if (room) room.dispatch({ kind: 'move', move: b.dataset.move as Move, target });
-        else if (state) void play(state, b.dataset.move as Move);
-        return;
-      case 'menu':
-        menu();
-        return;
-      case 'credits':
-        if (state?.phase === 'end') {
-          sfx('unbound');
-          deps.dialog(credits(state));
-        }
-        return;
-      case 'help':
-        deps.dialog(guide);
-        return;
-      case 'log':
-        deps.dialog(
-          `<h2>Recent moves</h2><div class="recent">${state?.log.map((l) => `<p>${safe(l)}</p>`).join('') || 'No moves yet.'}</div>`,
-        );
-        return;
+        leaveRoom();
+        unmount();
+        return deps.title();
     }
   };
   root.addEventListener('click', submit);
   document.getElementById('modal')!.addEventListener('click', submit);
-  return { open, phones, tryResume, practice: () => deps.dialog(practice(0)) };
+
+  // A short round on its own board. A saved game is still there afterwards.
+  const practice = () => {
+    deps.close();
+    leaveRoom();
+    practise(0);
+  };
+  return {
+    open: openShared,
+    phones,
+    tryResume,
+    practice,
+    // for automated checks
+    get state() {
+      return shown;
+    },
+    get busy() {
+      return busy;
+    },
+    get lesson() {
+      return lesson;
+    },
+    get room() {
+      return room;
+    },
+    get arena() {
+      return arena;
+    },
+    act,
+    minutes: () => (shown ? minutesLeft(shown) : 0),
+    names: () => shown?.players.map(playerName) ?? [],
+    total: () => (shown?.roll ? totalOf(shown.roll) : 0),
+  };
 }

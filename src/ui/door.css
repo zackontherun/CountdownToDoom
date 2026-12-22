@@ -38,8 +38,16 @@
 .door-poster {
   pointer-events: none;
 }
+/* Without the live effect, the storm arrives as the clock turns 11:59. */
 .door.still .rift {
-  background: var(--storm) 72% 30% / cover;
+  background:
+    linear-gradient(#02060a73, #02060ab3),
+    var(--storm) 72% 30% / cover;
+  opacity: 0;
+  transition: opacity 1.2s;
+}
+.door.still.lit .rift {
+  opacity: 1;
 }
 .door-city {
   position: absolute;
@@ -74,7 +82,10 @@
   width: calc(var(--ih, 100vh) * 0.4616);
   height: var(--ih, 100vh);
   transform: translateX(-50%);
-  background: var(--photo) center / 100% 100%;
+  background:
+    linear-gradient(var(--tone, transparent), var(--tone, transparent)),
+    var(--photo) center / 100% 100%;
+  background-blend-mode: color, normal; /* the colour of the form they're in */
   filter: brightness(0.72) saturate(1.05);
 }
 .door.armed .door-bust {
@@ -197,7 +208,10 @@
   right: 0;
   top: calc(50% - var(--e, 0.2) * var(--cut-h, 250vw));
   height: var(--cut-h, 250vw);
-  background: var(--photo) center / 100% 100%;
+  background:
+    linear-gradient(var(--tone, transparent), var(--tone, transparent)),
+    var(--photo) center / 100% 100%;
+  background-blend-mode: color, normal;
   transform: skewY(7deg);
 }
 .door-cut::after {
@@ -441,6 +455,42 @@
 }
 .door-cheer.on {
   animation: cheer 1.7s both;
+}
+/* ---- a streak has made them something bigger ---- */
+.door-form {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--cy) - 0.62em);
+  padding: 0 4%;
+  text-align: center;
+  text-wrap: balance;
+  font: 400 min(19vw, 104px) / 0.98 var(--poster);
+  text-transform: uppercase;
+  color: #fff;
+  text-shadow:
+    0 4px 0 #02060a,
+    0 0 34px var(--hc),
+    0 0 12px var(--hc);
+  opacity: 0;
+}
+.door-form.on {
+  animation: form-in 1.25s cubic-bezier(0.1, 0.9, 0.2, 1) both;
+}
+@keyframes form-in {
+  0% {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+  16%,
+  72% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.05);
+  }
 }
 @keyframes cheer {
   0% {
@@ -883,6 +933,11 @@
 .door.wide .door-cheer {
   left: var(--cx);
 }
+.door.wide .door-form {
+  left: calc(var(--cx) - 50vw);
+  right: auto;
+  width: 100vw;
+}
 .door.wide .choose .faces {
   height: 54%;
 }
@@ -904,4 +959,8 @@
 .door.calm .door-cut i,
 .door.calm .verdict > * {
   animation-duration: 0.01s !important;
+}
+.door.calm .door-form.on {
+  animation: none;
+  opacity: 1;
 }

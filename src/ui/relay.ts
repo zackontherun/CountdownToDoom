@@ -74,10 +74,10 @@ export class Relay {
     private ready: () => void,
     private link: (c: Channel) => void,
   ) {
-    const material = nacl.hash(utf8.encode('ctd/phone/2/' + code));
+    const material = nacl.hash(utf8.encode('ctd/phone/3/' + code));
     this.gate = material.slice(32);
     this.topic =
-      'ctd/phone/2/' + Array.from(material.slice(0, 20), (v) => v.toString(16).padStart(2, '0')).join('');
+      'ctd/phone/3/' + Array.from(material.slice(0, 20), (v) => v.toString(16).padStart(2, '0')).join('');
   }
   start(local: boolean) {
     const socket = mqtt.connect(local ? 'ws://127.0.0.1:9300' : 'wss://public.cloud.shiftr.io', {

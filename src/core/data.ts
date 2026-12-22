@@ -87,8 +87,8 @@ export const HEROES: Record<HeroId, HeroDef> = {
     ],
     power: { name: 'Shield Throw', cost: 1, text: 'Roll 4 dice. Each hit destroys a Doombot here or adjacent (here first). Leftover hits ricochet into Doom if he is exposed, unguarded and in range.' },
     levels: [
-      { title: 'Veteran Captain', hp: 2, fight: 4, text: 'Fight 4. +2 max health.' },
-      { title: 'Sentinel of Liberty', hp: 2, thwart: 4, text: 'Shield blocks 2 damage per attack. Shield Throw rolls 6 dice. Thwart 4. +2 max health.' },
+      { title: 'Sentinel of Liberty', hp: 2, fight: 4, text: 'Fight 4. +2 max health.' },
+      { title: 'Worthy', hp: 2, thwart: 4, text: 'Shield blocks 2 damage per attack. Shield Throw rolls 6 dice. Thwart 4. +2 max health.' },
     ],
   },
   iron: {
@@ -99,7 +99,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
     ],
     power: { name: 'Unibeam', cost: 1, text: 'Roll 5 dice at one target here or adjacent: Doombots, an unguarded Engine, or Doom when exposed.' },
     levels: [
-      { title: 'Upgraded Armour', hp: 2, thwart: 4, text: 'Thwart 4. +2 max health.' },
+      { title: 'Extremis', hp: 2, thwart: 4, text: 'Thwart 4. +2 max health.' },
       { title: 'Ultimate Iron Man', hp: 2, fight: 4, move: 3, text: 'Unibeam rolls 7 dice. Fight 4. Moves up to 3 locations. +2 max health.' },
     ],
   },
@@ -111,7 +111,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
     ],
     power: { name: 'Thunderstrike', cost: 1, text: 'Destroy every Doombot here, then deal 2 damage to an Engine here or to Doom if exposed.' },
     levels: [
-      { title: 'God of Thunder', hp: 2, fight: 5, text: 'Fight 5. +2 max health.' },
+      { title: 'Odinforce', hp: 2, fight: 5, text: 'Fight 5. +2 max health.' },
       { title: 'Rune King Thor', hp: 3, thwart: 2, text: 'Thunderstrike also blasts every Doombot in adjacent locations and deals 3 damage. Thwart 2. +3 max health.' },
     ],
   },
@@ -124,7 +124,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
     power: { name: 'Hulk Smash', cost: 1, text: 'Roll 5 dice at one target here (Doombots, Engine, or exposed Doom), ignoring Doombot guards.' },
     levels: [
       { title: 'Savage Hulk', hp: 3, fight: 5, text: 'Fight 5. +3 max health.' },
-      { title: 'World Breaker Hulk', hp: 3, text: 'Rage is always on. Hulk Smash rolls 6 dice. +3 max health.' },
+      { title: 'World Breaker', hp: 3, text: 'Rage is always on. Hulk Smash rolls 6 dice. +3 max health.' },
     ],
   },
   widow: {
@@ -135,8 +135,8 @@ export const HEROES: Record<HeroId, HeroDef> = {
     ],
     power: { name: 'Infiltrate', cost: 1, text: 'Sabotage an Engine here with +1 die, ignoring Doombot guards.' },
     levels: [
-      { title: 'Red Room Graduate', hp: 2, thwart: 5, text: 'Thwart 5. +2 max health.' },
-      { title: 'Red Room Legend', hp: 2, fight: 3, text: 'Infiltrate rolls +3 dice instead of +1. Fight 3. +2 max health.' },
+      { title: 'Red Room Serum', hp: 2, thwart: 5, text: 'Thwart 5. +2 max health.' },
+      { title: 'Red Ledger', hp: 2, fight: 3, text: 'Infiltrate rolls +3 dice instead of +1. Fight 3. +2 max health.' },
     ],
   },
   witch: {
@@ -147,7 +147,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
     ],
     power: { name: 'Chaos Magic', cost: 1, text: "Push one of Doom's orders to the back of his Command Track, drain 2 of his energy, and turn the Doom Clock back 1." },
     levels: [
-      { title: 'Chaos Adept', hp: 2, thwart: 4, text: 'Thwart 4. +2 max health.' },
+      { title: 'Darkhold', hp: 2, thwart: 4, text: 'Thwart 4. +2 max health.' },
       { title: 'Nexus Being', hp: 2, fight: 4, text: 'Hex rerolls blanks twice. Chaos Magic turns the Clock back 2 and drains 3 energy. Fight 4. +2 max health.' },
     ],
   },

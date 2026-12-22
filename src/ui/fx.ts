@@ -111,7 +111,8 @@ export function unlockAudio() {
       if (!AC) return;
       ctx = new AC();
     }
-    if (ctx.state === 'suspended') void ctx.resume();
+    // 'suspended' before the first tap, 'interrupted' on an iPhone after a call or another app
+    if (ctx.state !== 'running') void ctx.resume();
   } catch {
     ctx = null;
   }

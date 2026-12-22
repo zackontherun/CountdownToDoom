@@ -398,7 +398,7 @@ describe('progression', () => {
       ev = applyAction(s, { type: 'fight', loc: 'TS', target: 'bots' });
     }
     expect(thor.level).toBe(2);
-    expect(ev.some((e) => e.k === 'levelUp' && e.level === 2 && e.title === 'God of Thunder')).toBe(true);
+    expect(ev.some((e) => e.k === 'levelUp' && e.level === 2 && e.title === 'Odinforce')).toBe(true);
     expect(thor.maxHp).toBe(13 + 2);
     expect(checkInvariants(s)).toEqual([]);
   });
@@ -411,7 +411,7 @@ describe('progression', () => {
     applyAction(s, { type: 'move', to: 'TS' });
     expect(heroById(s, 'iron').xp).toBe(DEFAULT_CONFIG.xpKO);
   });
-  it('Ultimate Forms: Sentinel of Liberty blocks 2, Rune King Thor blasts adjacent Doombots, Nexus Being turns the clock back 2', () => {
+  it('Ultimate Forms: Worthy blocks 2, Rune King Thor blasts adjacent Doombots, Nexus Being turns the clock back 2', () => {
     const s = started(4, ['cap', 'thor', 'witch', 'hulk']);
     for (const h of s.heroes) {
       h.xp = 8;

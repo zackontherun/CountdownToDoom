@@ -1,13 +1,31 @@
 import Peer from 'peerjs';
 import { Relay, type Channel } from './relay';
-import { addPlayer, applyIntent, validTable, replay, type Table, type Intent } from '../core/table';
+import { HERO_IDS } from '../core/data';
+import { current, type Step } from '../core/party';
+import {
+  addPlayer,
+  applyIntent,
+  countVotes,
+  frameFor,
+  gameOf,
+  newTable,
+  pack,
+  playable,
+  undecided,
+  validTable,
+  type Intent,
+  type Table,
+} from '../core/table';
+import type { HeroId } from '../core/types';
 
-const storage = 'ctd-phones-1';
+const storage = 'ctd-phones-2';
+const FRESH = 45 * 60 * 1000; // come back within this long and your seat is still yours
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const random = (n: number) =>
   Array.from(crypto.getRandomValues(new Uint8Array(n)), (x) => alphabet[x % alphabet.length]).join('');
 export const validCode = (code: string) => /^[A-HJ-NP-Z2-9]{6}$/.test(code);
-const prefix = 'countdowntodoom-v1-';
+// New rules, new rooms: an old tab can't join a new game by accident.
+const prefix = 'countdowntodoom-v2-';
 export const invite = (code: string) =>
   location.origin +
   location.pathname +
@@ -20,27 +38,31 @@ type Ticket = {
   name: string;
   secret: string;
   hosting: boolean;
+  best?: number;
+  at?: number;
   saved?: { table: Table; keys: string[] };
 };
+export type Gap = { index: number; id: HeroId; name: string };
 type Wire =
-  | { type: 'join'; secret: string; name: string }
+  | { type: 'join'; secret: string; name: string; best?: number; seat?: number }
   | { type: 'action'; input: Intent; seed: number | null; revision: number }
-  | { type: 'frame'; table: Table; index: number }
+  | { type: 'frame'; table: Omit<Table, 'steps'> & { steps: string }; index: number }
+  | { type: 'gaps'; open: Gap[] }
   | { type: 'error'; reason: string }
   | { type: 'ping' | 'pong' | 'leave' };
 
 export function restoreTicket(): Ticket | null {
   try {
-    const data = JSON.parse(sessionStorage.getItem(storage) || 'null') as Ticket | null;
-    if (!data || !validCode(data.code) || (data.hosting && (!data.saved || !validTable(data.saved.table))))
-      return null;
+    const data = JSON.parse(localStorage.getItem(storage) || 'null') as Ticket | null;
+    if (!data || !validCode(data.code) || !(Date.now() - (data.at ?? 0) < FRESH)) return null;
+    if (data.hosting && (!data.saved || !validTable(data.saved.table) || !playable(data.saved.table))) return null;
     return data;
   } catch {
     return null;
   }
 }
-export function newTicket(name: string, code?: string): Ticket {
-  return { code: code || random(6), name: name.trim().slice(0, 16), secret: random(26), hosting: !code };
+export function newTicket(name: string, code?: string, best = 0): Ticket {
+  return { code: code || random(6), name: name.trim().slice(0, 16), secret: random(26), hosting: !code, best };
 }
 function send(c: Channel, message: Wire) {
   if (c.open) {
@@ -61,7 +83,8 @@ function parse(data: unknown): Wire | null {
 }
 
 export class Phones {
-  table: Table = { seats: [], seed: null, steps: [] };
+  table: Table = newTable();
+  gaps: Gap[] = []; // empty seats in a game that's already going
   me = -1;
   status: 'connecting' | 'live' | 'failed' = 'connecting';
   notice = '';
@@ -100,7 +123,7 @@ export class Phones {
         this.keys = ticket.saved.keys;
         this.table.seats.forEach((s, i) => (s.online = i === 0));
       } else {
-        addPlayer(this.table, ticket.name);
+        addPlayer(this.table, ticket.name, ticket.best);
         this.keys = [ticket.secret];
       }
     }
@@ -108,8 +131,9 @@ export class Phones {
 
   private persist() {
     if (this.host) this.ticket.saved = { table: this.table, keys: this.keys };
+    this.ticket.at = Date.now();
     try {
-      sessionStorage.setItem(storage, JSON.stringify(this.ticket));
+      localStorage.setItem(storage, JSON.stringify(this.ticket));
     } catch {
       /* optional recovery */
     }
@@ -266,7 +290,8 @@ export class Phones {
     this.parent = c;
     c.on('open', () => {
       if (c !== this.parent) return c.close();
-      send(c, { type: 'join', name: this.ticket.name, secret: this.ticket.secret });
+      const { name, secret, best } = this.ticket;
+      send(c, { type: 'join', name, secret, best });
     });
     this.watch(
       c,
@@ -274,19 +299,21 @@ export class Phones {
         if (this.parent !== c) return;
         if (m.type === 'error')
           return this.fail(typeof m.reason === 'string' ? m.reason.slice(0, 160) : 'Room closed.');
-        if (
-          m.type !== 'frame' ||
-          !validTable(m.table) ||
-          !Number.isInteger(m.index) ||
-          !m.table.seats[m.index]
-        )
-          return;
-        try {
-          replay(m.table);
-        } catch {
-          return;
+        if (m.type === 'gaps') {
+          if (!Array.isArray(m.open)) return;
+          this.gaps = m.open
+            .slice(0, 6)
+            .filter((g) => g && Number.isInteger(g.index) && HERO_IDS.includes(g.id) && typeof g.name === 'string')
+            .map((g) => ({ ...g, name: g.name.slice(0, 16) }));
+          window.clearTimeout(this.timer);
+          window.clearTimeout(this.fallbackTimer);
+          return this.update();
         }
-        this.table = m.table;
+        if (m.type !== 'frame' || !m.table || typeof m.table.steps !== 'string') return;
+        const table = { ...m.table, steps: m.table.steps ? m.table.steps.split('.') : [] } as Table;
+        if (!validTable(table) || !Number.isInteger(m.index) || !table.seats[m.index]) return;
+        this.gaps = [];
+        this.table = table;
         this.me = m.index;
         this.sent = false;
         this.live();
@@ -296,7 +323,7 @@ export class Phones {
         if (this.parent !== c) return;
         this.parent = undefined;
         if (this.status === 'live')
-          this.retry('Host disconnected. Ask them to reopen the game in the same tab.');
+          this.retry('The host has dropped out. Ask them to open the game again on the same phone.');
       },
     );
   }
@@ -319,9 +346,27 @@ export class Phones {
           const index = this.keys.indexOf(m.secret);
           if (index === 0) return reject('That seat is reserved.');
           if (index < 0) {
-            if (this.table.seed !== null) return reject('Already playing. Rejoin from your original tab.');
-            if (!addPlayer(this.table, m.name)) return reject('Room full. Six players are already here.');
-            this.keys.push(m.secret);
+            const best = Number.isInteger(m.best) ? Math.max(0, Math.min(99999, m.best!)) : 0;
+            const over = gameOf(this.table)?.phase === 'end';
+            if (this.table.seed !== null && !over) {
+              // The game has started. A new phone can still pick up for one that dropped out.
+              const seat = m.seat === undefined ? undefined : this.table.seats[m.seat];
+              if (!seat || !m.seat || seat.online) {
+                const open = this.table.seats.flatMap((q, i) => (i && !q.online ? [{ index: i, id: q.id, name: q.name }] : []));
+                if (!open.length) return reject('They’ve already started. Wait for the next game.');
+                return send(c, { type: 'gaps', open });
+              }
+              this.keys[m.seat] = m.secret;
+              seat.online = true;
+            } else {
+              if (over) {
+                // Late for the last game, in time for the next.
+                this.table.seed = null;
+                this.table.steps = [];
+              }
+              if (!addPlayer(this.table, m.name, best)) return reject('Room full. Six players are already here.');
+              this.keys.push(m.secret);
+            }
           } else this.table.seats[index].online = true;
           secret = m.secret;
           const old = this.links.get(secret);
@@ -348,13 +393,46 @@ export class Phones {
           seat.online = false;
           delete seat.call;
           delete seat.mark;
+          delete seat.vote;
+          // Don't leave the others waiting for an answer that isn't coming.
+          if (this.table.ask && this.keys.indexOf(secret) === this.table.ask.who) delete this.table.ask;
+          if (gameOf(this.table)?.event && !undecided(this.table) && this.table.seats.some((q) => q.vote))
+            countVotes(this.table);
           this.publish();
         }
       },
     );
   }
   private frame(secret: string, c: Channel) {
-    send(c, { type: 'frame', table: this.table, index: this.keys.indexOf(secret) });
+    const index = this.keys.indexOf(secret);
+    const table = frameFor(this.table, index);
+    send(c, { type: 'frame', table: { ...table, steps: table.steps.join('.') }, index });
+  }
+  /** Pick up for a phone that dropped out of a game in progress. */
+  takeOver(index: number) {
+    if (!this.parent?.open) return;
+    const { name, secret, best } = this.ticket;
+    send(this.parent, { type: 'join', name, secret, best, seat: index });
+  }
+  /** Host only: keep the game moving when a timer runs out or a phone has gone. */
+  force(what: Step | 'votes' | 'ask') {
+    if (!this.host || this.status !== 'live') return;
+    const t = this.table;
+    const s = gameOf(t);
+    if (!s || s.phase === 'end') return;
+    let ok = false;
+    if (what === 'votes') ok = countVotes(t);
+    else if (what === 'ask') ok = !!t.ask && delete t.ask;
+    else {
+      // Acts for whoever's step this is, whether or not their phone is there.
+      const from = 'by' in what ? what.by : current(s);
+      const seat = t.seats[from];
+      const was = seat.online;
+      seat.online = true;
+      ok = applyIntent(t, from, { kind: 'step', step: pack(what) }, t.seed, t.steps.length);
+      seat.online = was;
+    }
+    if (ok) this.publish();
   }
   private publish() {
     this.persist();
@@ -362,7 +440,9 @@ export class Phones {
     this.update();
   }
   dispatch(input: Intent) {
-    if (this.status !== 'live' || this.sent) return;
+    // One message at a time, except shouts and jump-ins, which mustn't wait their turn.
+    const quick = input.kind === 'call' || (input.kind === 'step' && input.step[0] === 'j');
+    if (this.status !== 'live' || (this.sent && !quick)) return;
     const seed = this.table.seed,
       revision = this.table.steps.length;
     if (!this.host) {
@@ -386,7 +466,7 @@ export class Phones {
     if (this.parent) send(this.parent, { type: 'leave' });
     this.links.forEach((c) => send(c, { type: 'error', reason: 'The host closed this room.' }));
     try {
-      sessionStorage.removeItem(storage);
+      localStorage.removeItem(storage);
     } catch {
       /* private mode */
     }
